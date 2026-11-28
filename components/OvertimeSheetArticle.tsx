@@ -10,8 +10,12 @@ import { MORNING_NOTE, normShift } from '@/lib/overtime-shift';
 // Chiều cao dòng per-phiếu truyền qua CSS var --ot-row-h (mỗi phiếu 1 giá trị
 // riêng, vì trang in gộp có nhiều phiếu số dòng khác nhau trên cùng 1 trang CSS).
 
-const FOOTER_NOTE =
-  '* Lưu ý: Đề nghị viết phiếu tăng ca và nộp cho phòng Nhân sự trước 14h30 trước khi tăng ca. Trường hợp tăng ca trước và nộp đơn sau thì sẽ không được tính tiền tăng ca của ngày đó.';
+// Nhân sự đổi mẫu 28/11/2026: thêm dòng "Ký tên…" + "Biểu mẫu: Hansungbolt-09".
+const FOOTER_LINES = [
+  '* Lưu ý: Đề nghị viết phiếu tăng ca và nộp cho phòng Nhân sự trước 14h30 trước khi tăng ca. Trường hợp tăng ca trước và nộp đơn sau thì sẽ không được tính tiền tăng ca của ngày đó.',
+  '* Ký tên vào đơn là thể hiện sự đồng ý của mọi người.',
+  'Biểu mẫu: Hansungbolt-09',
+];
 
 function formatTime(t: string) {
   return t.slice(0, 5).replace(':', 'h');
@@ -304,9 +308,9 @@ export default async function OvertimeSheetArticle({
 
       <header className="text-center mb-2">
         <h1 className="font-bold text-xl leading-tight">
-          PHIẾU ĐĂNG KÝ TĂNG CA
+          PHIẾU ĐĂNG KÝ TĂNG CA TỰ NGUYỆN
         </h1>
-        <div className="text-sm font-semibold mt-0.5">OVERTIME REGISTRATION FORM</div>
+        <div className="text-sm font-semibold mt-0.5">VOLUNTARY OVERTIME REGISTRATION FORM</div>
       </header>
 
       <div className="grid grid-cols-2 ot-bordered mb-0">
@@ -486,7 +490,11 @@ export default async function OvertimeSheetArticle({
         </div>
       </div>
 
-      <p className="ot-footer italic text-xs mt-2 leading-relaxed">{FOOTER_NOTE}</p>
+      <p className="ot-footer italic text-xs mt-2 leading-relaxed">
+        {FOOTER_LINES.map((l, i) => (
+          <span key={i}>{i > 0 && <br />}{l}</span>
+        ))}
+      </p>
     </article>
   );
 }

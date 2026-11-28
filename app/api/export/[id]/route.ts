@@ -17,7 +17,11 @@ const TEMPLATE_PATH = path.join(
 );
 
 const FOOTER_NOTE =
-  '* Lưu ý: Đề nghị viết phiếu tăng ca và nộp cho phòng Nhân sự trước 14h30 trước khi tăng ca. Trường hợp tăng ca trước và nộp đơn sau thì sẽ không được tính tiền tăng ca của ngày đó.';
+  '* Lưu ý: Đề nghị viết phiếu tăng ca và nộp cho phòng Nhân sự trước 14h30 trước khi tăng ca. Trường hợp tăng ca trước và nộp đơn sau thì sẽ không được tính tiền tăng ca của ngày đó.\n' +
+  '* Ký tên vào đơn là thể hiện sự đồng ý của mọi người.\n' +
+  'Biểu mẫu: Hansungbolt-09';
+// Nhân sự đổi tên mẫu 28/11/2026 — ghi đè ô tiêu đề B4 của template (giữ định dạng ô).
+const FORM_TITLE = 'PHIẾU ĐĂNG KÝ TĂNG CA TỰ NGUYỆN \nVOLUNTARY OVERTIME REGISTRATION FORM';
 
 // CO (Coating, anh Hữu 05/10/2026): sheet 'CO' trong template chép y bố cục sheet RL.
 const DATA_MERGES: Record<'HD' | 'RL' | 'CO', string[]> = {
@@ -185,6 +189,7 @@ export async function GET(
       { status: 500 },
     );
   }
+  sheet.getCell('B4').value = FORM_TITLE;
 
   for (const r of DATA_MERGES[department]) {
     try {
@@ -244,7 +249,7 @@ export async function GET(
 
   const noteRow = rowPtr + 1;
   sheet.getCell(`B${noteRow}`).value = FOOTER_NOTE;
-  sheet.mergeCells(`B${noteRow}:M${noteRow + 1}`);
+  sheet.mergeCells(`B${noteRow}:M${noteRow + 2}`);
   const noteCell = sheet.getCell(`B${noteRow}`);
   noteCell.alignment = { wrapText: true, vertical: 'middle', horizontal: 'left' };
   noteCell.font = { italic: true, size: 10 };
