@@ -20,6 +20,10 @@ const FOOTER_NOTE =
   '* Lưu ý: Đề nghị viết phiếu tăng ca và nộp cho phòng Nhân sự trước 14h30 trước khi tăng ca. Trường hợp tăng ca trước và nộp đơn sau thì sẽ không được tính tiền tăng ca của ngày đó.\n' +
   '* Ký tên vào đơn là thể hiện sự đồng ý của mọi người.\n' +
   'Biểu mẫu: Hansungbolt-09';
+// Coating thuộc Công ty Lockvit (anh Hữu 03/12/2026): sheet CO thay logo Hansungbolt
+// bằng LOCKVIT E&C + bỏ dòng "Biểu mẫu: Hansungbolt-09". HD/RL giữ nguyên.
+const FOOTER_NOTE_CO = FOOTER_NOTE.replace(/\nBiểu mẫu:[^\n]*$/, '');
+const LOCKVIT_LOGO_PATH = path.join(process.cwd(), 'public', 'logo-lockvit.png');
 // Nhân sự đổi tên mẫu 28/11/2026 — ghi đè ô tiêu đề B4 của template (giữ định dạng ô).
 const FORM_TITLE = 'PHIẾU ĐĂNG KÝ TĂNG CA TỰ NGUYỆN \nVOLUNTARY OVERTIME REGISTRATION FORM';
 
@@ -191,6 +195,18 @@ export async function GET(
   }
   sheet.getCell('B4').value = FORM_TITLE;
 
+  if (department === 'CO') {
+    // exceljs không có API xoá ảnh → lọc _media (chỉ bỏ ảnh logo của sheet CO)
+    const ws = sheet as unknown as { _media: { type: string }[] };
+    ws._media = ws._media.filter((m) => m.type !== 'image');
+    const logoId = wb.addImage({
+      buffer: (await fs.readFile(LOCKVIT_LOGO_PATH)) as unknown as ExcelJS.Buffer,
+      extension: 'png',
+    });
+    // logo 821×93 → 230×26 px, neo góc trên trái ô B1 như logo cũ
+    sheet.addImage(logoId, { tl: { col: 1.05, row: 0.6 }, ext: { width: 230, height: 26 }, editAs: 'oneCell' });
+  }
+
   for (const r of DATA_MERGES[department]) {
     try {
       sheet.unMergeCells(r);
@@ -248,7 +264,7 @@ export async function GET(
   }
 
   const noteRow = rowPtr + 1;
-  sheet.getCell(`B${noteRow}`).value = FOOTER_NOTE;
+  sheet.getCell(`B${noteRow}`).value = department === 'CO' ? FOOTER_NOTE_CO : FOOTER_NOTE;
   sheet.mergeCells(`B${noteRow}:M${noteRow + 2}`);
   const noteCell = sheet.getCell(`B${noteRow}`);
   noteCell.alignment = { wrapText: true, vertical: 'middle', horizontal: 'left' };

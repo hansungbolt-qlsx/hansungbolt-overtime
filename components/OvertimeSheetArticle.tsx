@@ -16,6 +16,9 @@ const FOOTER_LINES = [
   '* Ký tên vào đơn là thể hiện sự đồng ý của mọi người.',
   'Biểu mẫu: Hansungbolt-09',
 ];
+// Coating thuộc Công ty Lockvit (anh Hữu 03/12/2026): phiếu CO dùng logo LOCKVIT E&C
+// và BỎ dòng "Biểu mẫu: Hansungbolt-09". Bộ phận khác giữ nguyên.
+const FOOTER_LINES_CO = FOOTER_LINES.filter((l) => !l.startsWith('Biểu mẫu:'));
 
 function formatTime(t: string) {
   return t.slice(0, 5).replace(':', 'h');
@@ -255,6 +258,8 @@ export default async function OvertimeSheetArticle({
   // Tờ tăng ca sáng = phiếu riêng (anh Hữu 21/10/2026). Từ 16/11/2026 cột cuối
   // đổi "Ghi chú" → "Ký tên" (công nhân tự ký xác nhận đồng ý tăng ca), nên chữ
   // "Tăng ca sáng" chuyển lên dòng Bộ phận, không ghi vào ô ký nữa.
+  const isLockvit = reg.department === 'CO';
+  const footerLines = isLockvit ? FOOTER_LINES_CO : FOOTER_LINES;
   const shiftNote = normShift(reg.day_type, reg.shift) === 'AM' ? MORNING_NOTE : '';
 
   // Chiều cao dòng tự cân để fit 1 trang A4 dọc — RÀNG BUỘC CỨNG.
@@ -284,15 +289,29 @@ export default async function OvertimeSheetArticle({
             aria-label="Về trang chủ"
             className="inline-block active:scale-95 transition print:pointer-events-none"
           >
-            <Image
-              src="/logo.png"
-              alt="Hansungbolt Vina"
-              width={890}
-              height={405}
-              priority
-              unoptimized
-              className="h-16 w-auto"
-            />
+            {isLockvit ? (
+              <span className="h-16 flex items-center">
+                <Image
+                  src="/logo-lockvit.png"
+                  alt="Lockvit E&C"
+                  width={821}
+                  height={93}
+                  priority
+                  unoptimized
+                  className="w-56 h-auto"
+                />
+              </span>
+            ) : (
+              <Image
+                src="/logo.png"
+                alt="Hansungbolt Vina"
+                width={890}
+                height={405}
+                priority
+                unoptimized
+                className="h-16 w-auto"
+              />
+            )}
           </Link>
           <div className="mt-2 text-sm">
             Số:
@@ -491,7 +510,7 @@ export default async function OvertimeSheetArticle({
       </div>
 
       <p className="ot-footer italic text-xs mt-2 leading-relaxed">
-        {FOOTER_LINES.map((l, i) => (
+        {footerLines.map((l, i) => (
           <span key={i}>{i > 0 && <br />}{l}</span>
         ))}
       </p>
