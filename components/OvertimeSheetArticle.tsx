@@ -269,7 +269,9 @@ export default async function OvertimeSheetArticle({
   // Còn lại cho tbody: 281 - 91 = 190mm. Conservative: 178mm (chừa 12mm buffer).
   // Sig pad 22mm > row max 13mm → row ký tên lớn hơn 70% so với row mã hàng.
   const totalRows = sortedGroups.reduce((s, g) => s + g.rows.length, 0);
-  const availMm = 178;
+  // 03/12/2026: chân phiếu 3 dòng (mẫu 28/11) → đo thật trần ~171mm, RL 15 dòng × 11,87mm = 178mm
+  // tràn dòng 'Ký tên…/Biểu mẫu' sang trang 2. Hạ còn 166mm (chừa ~5mm).
+  const availMm = 166;
   const rowHeightMm = totalRows > 0
     ? Math.min(13, Math.max(5, availMm / totalRows))
     : 10;
