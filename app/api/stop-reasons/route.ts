@@ -5,8 +5,9 @@ import { carryForward, followSource, isoVN } from '@/lib/stop-carry';
 
 export const runtime = 'nodejs';
 
-// Danh mục lý do (user chốt 19-20/7) — ETC bắt buộc ghi lý do cụ thể
-const REASONS = ['NW', 'NM', 'NP', 'NR', 'MT', 'ST', 'ETC'] as const;
+// 9 mã dừng máy (anh Hữu chốt 09/12/2026, dùng chung HD + RL) — ETC bắt buộc ghi lý do cụ thể.
+// Phải khớp ràng buộc Supabase docs/sql/31-stop-reasons-9-ma.sql
+const REASONS = ['NP', 'MT', 'WD', 'NW', 'NM', 'NR', 'ST', 'BD', 'ETC'] as const;
 
 function todayVN(): string {
   // Server Vercel = UTC → quy giờ VN (+7) rồi lấy YYYY-MM-DD

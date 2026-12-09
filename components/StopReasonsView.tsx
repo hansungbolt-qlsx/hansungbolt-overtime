@@ -7,19 +7,32 @@ import { useCallback, useEffect, useState } from 'react';
 import { isCarryName } from '@/lib/stop-carry-shared';
 import DateButton from './DateButton';
 
-// Nhãn kèm VIẾT TẮT đồng bộ chip TV (user 20/7) + lý do ST Setting mới
-const REASONS: Array<{ code: string; label: string }> = [
-  { code: 'NW', label: 'Không có người (NW)' },
-  { code: 'NM', label: 'Không có khuôn (NM)' },
-  { code: 'NP', label: 'Không có kế hoạch (NP)' },
-  { code: 'NR', label: 'Không có nguyên liệu (NR)' },
-  { code: 'MT', label: 'Hư máy / bảo trì (MT)' },
-  { code: 'ST', label: 'Setting (ST)' },
-  { code: 'ETC', label: 'Khác — ghi rõ (Etc)' },
-];
+// 9 mã dừng máy (anh Hữu chốt 09/12/2026, dùng chung HD + RL) — cùng thứ tự, tên, "gồm" với
+// app chính (services/tv/stop_codes.py) và bản quy định in A4. Xanh = không tổn thất, đỏ = tổn thất.
+const REASONS: Array<{ code: string; en: string; vi: string; gom: string; xanh: boolean; label: string }> = [
+  { code: 'NP', en: 'No Plan', vi: 'Không có kế hoạch', xanh: true,
+    gom: 'Hết KHSX, tạm ngưng, chờ khách hàng / chờ duyệt chỉ thị thư' },
+  { code: 'MT', en: 'Maintenance', vi: 'Bảo trì có kế hoạch', xanh: true,
+    gom: 'Thay dầu, vệ sinh máy, bảo trì định kỳ, kiểm tra rò rỉ dầu, lắp đặt / cải tiến thiết bị' },
+  { code: 'WD', en: 'Wait, Delay', vi: 'Họp, đào tạo', xanh: true,
+    gom: 'Họp, đào tạo có kế hoạch trước' },
+  { code: 'NW', en: 'No Worker', vi: 'Không có người', xanh: false,
+    gom: 'Thiếu người, nghỉ phép, vắng, về sớm' },
+  { code: 'NM', en: 'No Mold', vi: 'Khuôn', xanh: false,
+    gom: 'Không có khuôn, chờ khuôn, chờ búa, khuôn hư, gãy bake, chờ bake' },
+  { code: 'NR', en: 'No Raw material', vi: 'Nguyên liệu', xanh: false,
+    gom: 'Hết NVL, NVL NG, thiếu long đền, thiếu dầu, chờ cấp liệu' },
+  { code: 'ST', en: 'Setting', vi: 'Cài đặt', xanh: false,
+    gom: 'Cài đặt khuôn, đổi mã, chạy mẫu, chờ test RL, chờ QC duyệt mẫu, chạy chưa ổn định' },
+  { code: 'BD', en: 'Breakdown', vi: 'Hư máy', xanh: false,
+    gom: 'Hư máy đột xuất, bảo trì sửa máy, hư bơm / biến tần, kẹt máy, mất điện / khí nén' },
+  { code: 'ETC', en: 'Others', vi: 'Khác', xanh: false,
+    gom: 'Hạn chế — chỉ khi không thuộc 8 mã trên, bắt buộc ghi rõ lý do' },
+].map((r) => ({ ...r, label: `${r.vi} (${r.code === 'ETC' ? 'Etc' : r.code})` }));
 // Nhãn NGẮN trên ô máy (lưới 5 cột, anh Hữu 07/11/2026) — lý do đầy đủ nằm ở bảng Đối chiếu
 const SHORT: Record<string, string> = {
-  NW: 'Không người', NM: 'Không khuôn', NP: 'Không KH', NR: 'Không NVL', MT: 'Hư máy', ST: 'Setting', ETC: 'Khác',
+  NP: 'Không KH', MT: 'Bảo trì', WD: 'Họp/đào tạo', NW: 'Không người', NM: 'Khuôn',
+  NR: 'Nguyên liệu', ST: 'Setting', BD: 'Hư máy', ETC: 'Khác',
 };
 const LABEL: Record<string, string> = Object.fromEntries(
   REASONS.map((r) => [r.code, r.label]),
@@ -234,21 +247,33 @@ export default function StopReasonsView({
                     <div className="text-sm font-bold text-brand-navy mb-2">
                       {m} — lý do dừng cả ngày
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5 mb-2">
-                      {REASONS.map((r) => (
-                        <button
-                          key={r.code}
-                          type="button"
-                          onClick={() => setPickCode(r.code)}
-                          className={`rounded-lg border px-2 py-1.5 text-xs font-semibold text-left ${
-                            pickCode === r.code
-                              ? 'bg-brand-navy text-white border-brand-navy'
-                              : 'bg-white text-brand-navy border-slate-300'
-                          }`}
-                        >
-                          {r.label}
-                        </button>
-                      ))}
+                    <div className="text-[11px] text-slate-500 mb-1">
+                      <span className="text-emerald-700 font-bold">Xanh</span> = dừng có kế hoạch (không tính tổn thất) ·{' '}
+                      <span className="text-red-600 font-bold">Đỏ</span> = tổn thất
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 mb-2">
+                      {REASONS.map((r) => {
+                        const on = pickCode === r.code;
+                        const mau = r.xanh
+                          ? on ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-white text-emerald-800 border-emerald-300'
+                          : on ? 'bg-red-600 text-white border-red-700' : 'bg-white text-red-800 border-red-300';
+                        return (
+                          <button
+                            key={r.code}
+                            type="button"
+                            onClick={() => setPickCode(r.code)}
+                            className={`rounded-lg border-2 px-2 py-1.5 text-left ${mau}`}
+                          >
+                            <div className="text-xs font-bold leading-tight">
+                              {r.code === 'ETC' ? 'Etc' : r.code} — {r.vi}{' '}
+                              <span className={`font-normal ${on ? 'text-white/80' : 'text-slate-400'}`}>({r.en})</span>
+                            </div>
+                            <div className={`text-[10px] leading-snug mt-0.5 ${on ? 'text-white/90' : 'text-slate-500'}`}>
+                              {r.gom}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                     {pickCode === 'ETC' && (
                       <input
