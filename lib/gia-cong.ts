@@ -26,6 +26,8 @@ export const GC_CD_DAT: GcCongDoan[] = ['70', '80', '89', '67', '15', '20'];
 export const GC_LOAI: Record<GcLoai, string> = { dat: 'Phiếu đặt hàng gia công', nhap: 'Phiếu nhập kho gia công' };
 export const GC_GUONG_BUCKET = 'plan-files';
 export const GC_GUONG_PATH = 'gc-guong.json';
+/** Yêu cầu "Đồng bộ ERP" từ điện thoại → agent (10/12/2026). Agent đọc tên này trong print-agent/agent.js — sửa cả 2. */
+export const GC_GUONG_YC_PATH = 'gc-guong-yeu-cau.json';
 
 export type GcLine = {
   saeji_no: string;
@@ -67,6 +69,9 @@ export type GcSlip = {
 
 export type GcGuong = {
   at?: string;
+  /** Mã yêu cầu "Đồng bộ ERP" agent vừa làm xong (kèm lỗi nếu app chính đọc ERP lỗi). */
+  yc?: string;
+  yc_loi?: string | null;
   ncc: Array<{ ma: string; ten: string; cong_doan: GcCongDoan; dat_cuoi: string }>;
   cho_dat: Array<{ saeji_no: string; cong_doan: GcCongDoan; ma_hang: string; ten_hang: string; vao: number; da_dat: number }>;
   cho_ve: Array<{ dat_no: string; dat_seq: string; ncc: string; cong_doan: GcCongDoan; saeji_no: string; ma_hang: string;

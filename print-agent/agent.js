@@ -1121,7 +1121,12 @@ async function syncCoOnce() {
 // CÔNG TẮC GC_ON=1 trong .env — CHỈ bật SAU khi anh chạy docs/sql/26-gia-cong.sql (chưa có bảng trong publication
 // mà đăng ký Realtime → kênh lỗi → cả luồng lệnh in quay về hỏi 10 giây).
 const GC_ON = process.env.GC_ON === '1' && SB_ON;
-const GC_GUONG_MS = 10 * 60_000;
+// 10/12/2026: 10' → 1' — gọi app chính trên máy này (không tốn gói Free), CHỈ đẩy Storage khi đổi. App chính cũng dò ERP
+// mỗi phút ⇒ thùng 70 vừa về hiện ở màn Đặt 80 trong ~2–3 phút (+ điện thoại mở lại màn). Cần ngay: nút "Đồng bộ ERP".
+const GC_GUONG_MS = 60_000;
+const GC_YEU_CAU_MS = 15_000;          // kiểm file yêu cầu "Đồng bộ ERP" của điện thoại (giờ làm; ~100 byte/lần)
+const GC_YEU_CAU_PATH = 'gc-guong-yeu-cau.json';
+let lastGcYcAt = 0;
 const GC_DU_PHONG_MS = 30 * 60_000;
 const GC_TRANG_THAI_MS = 60_000;
 let lastGcGuongAt = 0;
@@ -1156,6 +1161,15 @@ const gc = taoGcSync({
   mainGet,
   mainPost: noiMainPost,
   upload: noiUpload,
+  docYeuCau: async () => {
+    ghiNhanGoi('supabase');
+    const r = await fetch(`${SUPABASE_URL}/storage/v1/object/plan-files/${GC_YEU_CAU_PATH}`, {
+      headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`, 'cache-control': 'no-cache' },
+    });
+    if (r.status === 400 || r.status === 404) return null;          // chưa từng bấm
+    if (!r.ok) throw new Error(`đọc ${GC_YEU_CAU_PATH} HTTP ${r.status}`);
+    return r.json().catch(() => null);
+  },
   gioLam: () => gioLamVN(),
   log: (m) => console.log(`[${new Date().toISOString()}] ${m}`),
   logLoi: (m) => console.error(`[${new Date().toISOString()}] ${m}`),
@@ -1163,6 +1177,11 @@ const gc = taoGcSync({
 
 async function syncGcVong() {
   if (!GC_ON) return;
+  if (gioLamVN() && Date.now() - lastGcYcAt > GC_YEU_CAU_MS) {
+    lastGcYcAt = Date.now();
+    try { if (await gc.xuLyYeuCau()) lastGcGuongAt = Date.now(); }
+    catch (e) { console.error(`[${new Date().toISOString()}] Gia công yêu cầu đồng bộ lỗi: ${e.message}`); }
+  }
   if (Date.now() - lastGcGuongAt > GC_GUONG_MS) {
     try { await gc.dayGuong(); lastGcGuongAt = Date.now(); }
     catch (e) { console.error(`[${new Date().toISOString()}] Gia công gương lỗi: ${e.message}`); lastGcGuongAt = Date.now() - GC_GUONG_MS + 60_000; }

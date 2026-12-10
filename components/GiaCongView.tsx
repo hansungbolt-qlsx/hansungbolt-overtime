@@ -30,6 +30,31 @@ export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: strin
   const [chonThung, setChonThung] = useState<string>('');   // số chỉ thị vừa quét (phiếu nhập) → hiện thùng chờ về
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dongBo, setDongBo] = useState(false);
+
+  // Nút "Đồng bộ ERP" (anh Hữu 10/12/2026): lấy số mới nhất từ ERP trước khi lập phiếu, không chờ nhịp tự động.
+  // Gửi yêu cầu → agent máy chủ (kiểm 15 giây, giờ làm) cho app chính đọc ERP → tải lại tới khi thấy đúng mã yêu cầu.
+  const dongBoErp = async () => {
+    setDongBo(true);
+    setMsg({ ok: true, text: '⏳ Đang lấy số mới nhất từ ERP…' });
+    try {
+      const r = await fetch('/api/gc-guong', { method: 'POST' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.yc) { setMsg({ ok: false, text: j.error || 'Không gửi được yêu cầu đồng bộ' }); return; }
+      const het = Date.now() + 90_000;
+      while (Date.now() < het) {
+        await new Promise((ok) => setTimeout(ok, 5_000));
+        const g: GcGuong | null = await fetch(`/api/gc-guong?t=${Date.now()}`, { cache: 'no-store' }).then((x) => x.json()).catch(() => null);
+        if (g && g.yc === j.yc) {
+          setGuong(g);
+          setMsg(g.yc_loi ? { ok: false, text: `${g.yc_loi} — đang hiện số lần trước` }
+            : { ok: true, text: `✅ Đã đồng bộ ERP lúc ${ngayGio(g.at || null)}` });
+          return;
+        }
+      }
+      setMsg({ ok: false, text: 'Máy chủ chưa trả lời sau 90 giây (ngoài giờ 7–19h hoặc máy chủ đang tắt) — thử lại sau' });
+    } finally { setDongBo(false); }
+  };
 
   const taiPhieu = useCallback(async (l: GcLoai) => {
     const r = await fetch(`/api/gc-slips?loai=${l}`);
@@ -170,7 +195,13 @@ export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: strin
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
-        <div className="text-base font-bold text-brand-navy">{GC_LOAI[loai]}{uid ? ` · ${uid}` : ''}</div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="text-base font-bold text-brand-navy">{GC_LOAI[loai]}{uid ? ` · ${uid}` : ''}</div>
+          <button type="button" disabled={dongBo} onClick={dongBoErp}
+            className="shrink-0 rounded-lg border border-brand-teal text-brand-teal px-3 py-1.5 text-sm font-semibold disabled:opacity-50">
+            {dongBo ? '⏳ Đang đồng bộ…' : '🔄 Đồng bộ ERP'}</button>
+        </div>
+        {guong?.at && <div className="text-xs text-slate-500">Danh sách đổi lần cuối lúc {ngayGio(guong.at)} (tự kiểm ERP mỗi phút)</div>}
         <div className="grid grid-cols-2 gap-2">
           <label className="text-sm font-semibold text-slate-600">Công đoạn
             <select className={o} value={cd} disabled={lines.length > 0}

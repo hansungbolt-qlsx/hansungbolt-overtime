@@ -37,7 +37,8 @@ const mainPost = async (p, body) => {
   const r = await fetch(MAIN + p, { method: 'POST', headers: { 'X-Agent-Token': TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   return { status: r.status, json: await r.json().catch(() => ({})) };
 };
-const gc = taoGcSync({ sb, mainGet, mainPost, upload, log: () => {}, logLoi: () => {} });
+let ycFile = null;   // file plan-files/gc-guong-yeu-cau.json giả (nút "Đồng bộ ERP" điện thoại, 10/12/2026)
+const gc = taoGcSync({ sb, mainGet, mainPost, upload, docYeuCau: async () => ycFile, log: () => {}, logLoi: () => {} });
 const guiTuDienThoai = (row) => bang.push({ status: 'pending', synced_at: null, sent_at: new Date().toISOString(), note: null,
   created_by_name: 'Thử qlsx', reject_reason: null, ...row });
 
@@ -69,6 +70,19 @@ const nccs = (g.ncc || []).map((n) => `${n.cong_doan}:${n.ma}`).sort();
 ck(JSON.stringify(nccs) === JSON.stringify(['15:VVN', '20:HTP', '67:NPT', '70:VIK', '80:NPT', '80:TC', '89:VVN']), 'NCC: 70 VIK · 80 NPT, TC + CĐ mới 15 VVN · 20 HTP · 67 NPT · 89 VVN (14/10 đêm)', nccs);
 const n0 = soGoiSb;
 ck(await gc.dayGuong() === false && soGoiSb === n0, 'lần 2 không đổi → KHÔNG đẩy (0 lượt Supabase)');
+
+console.log('\n1b. Nút "Đồng bộ ERP" trên điện thoại (10/12/2026)');
+ck(await gc.xuLyYeuCau() === false && soGoiSb === n0, 'chưa có yêu cầu → không làm gì');
+ycFile = { yc: 'cu-1', luc: new Date(Date.now() - 20 * 60_000).toISOString() };
+ck(await gc.xuLyYeuCau() === false && soGoiSb === n0, 'yêu cầu cũ > 10 phút → bỏ qua (không đọc ERP vô cớ)');
+ycFile = { yc: 'moi-1', luc: new Date().toISOString() };
+const t0 = Date.now();
+ck(await gc.xuLyYeuCau() === true, `yêu cầu mới → app chính đọc ERP + đẩy gương (${Date.now() - t0} ms)`);
+const g2 = JSON.parse(kho['plan-files/gc-guong.json'] || '{}');
+ck(g2.yc === 'moi-1' && g2.yc_loi === null && g2.cho_dat?.length > 100 && Date.parse(g2.at) >= t0,
+   'file gương mang đúng mã yêu cầu, không lỗi, đủ danh sách', { yc: g2.yc, yc_loi: g2.yc_loi, at: g2.at });
+const nYc = soGoiSb;
+ck(await gc.xuLyYeuCau() === false && soGoiSb === nYc, 'cùng mã yêu cầu lần 2 → không làm lại');
 
 console.log('\n2. Phiếu đặt + phiếu nhập từ điện thoại → app chính');
 const cd = g.cho_dat.find((x) => x.cong_doan === '80' && x.vao > 0);

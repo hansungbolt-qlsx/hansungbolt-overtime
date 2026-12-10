@@ -7,19 +7,23 @@
 // (không qua Vercel) và chỉ khi đổi, trạng thái duyệt đọc app chính trên máy này (không tốn gói Free).
 import { createHash } from 'crypto';
 
-export function taoGcSync({ sb, mainGet, mainPost, upload, gioLam = () => true, log = console.log, logLoi = console.error }) {
+export function taoGcSync({ sb, mainGet, mainPost, upload, docYeuCau = async () => null, gioLam = () => true,
+  log = console.log, logLoi = console.error }) {
   let fpGuong = '';
+  let ycDaXuLy = null;       // mã yêu cầu "Đồng bộ ERP" (điện thoại) đã làm — mỗi mã làm đúng 1 lần
   const daBao = new Map();   // uid → 'trạng thái|version' đã ghi về Supabase
 
-  async function dayGuong() {
-    if (!gioLam()) return false;
+  // ep (nút "Đồng bộ ERP"): đẩy kể cả khi không đổi, kèm yc = mã yêu cầu ⇒ điện thoại biết yêu cầu của mình đã xong.
+  async function dayGuong({ ep = false, yc = null, ycLoi = null } = {}) {
+    if (!ep && !gioLam()) return false;
     const d = await mainGet('/api/ot/gc-guong');
     // thung_cho (12/11/2026): thùng 70 đã về chưa xuất 80 — màn Đặt CĐ 80 chọn nhanh (app chính cũ chưa có → [])
     const thung = d.thung_cho || [];
     const fp = createHash('sha1').update(JSON.stringify([d.ncc, d.cho_dat, d.cho_ve, thung])).digest('hex');
-    if (fp === fpGuong) return false;
+    if (!ep && fp === fpGuong) return false;
     await upload('plan-files', 'gc-guong.json',
-      JSON.stringify({ at: new Date().toISOString(), ncc: d.ncc, cho_dat: d.cho_dat, cho_ve: d.cho_ve, thung_cho: thung }));
+      JSON.stringify({ at: new Date().toISOString(), ...(yc ? { yc, yc_loi: ycLoi } : {}),
+        ncc: d.ncc, cho_dat: d.cho_dat, cho_ve: d.cho_ve, thung_cho: thung }));
     fpGuong = fp;
     log(`Gia công: gương ${d.cho_dat.length} chỉ thị chờ đặt · ${d.cho_ve.length} thùng chờ về · ${thung.length} thùng 70 chờ xuất 80 · ${d.ncc.length} NCC`);
     return true;
@@ -69,5 +73,23 @@ export function taoGcSync({ sb, mainGet, mainPost, upload, gioLam = () => true, 
     return n;
   }
 
-  return { dayGuong, dayPhieu, keoTrangThai };
+  // Nút "Đồng bộ ERP" trên điện thoại (10/12/2026): điện thoại ghi plan-files/gc-guong-yeu-cau.json {yc, luc} qua Vercel →
+  // agent thấy mã mới → app chính đọc ERP ngay (đủ đơn trọng + NCC 80) → đẩy gương kèm yc. Yêu cầu cũ > 10 phút bỏ qua
+  // (agent tắt lâu rồi bật lại không đọc ERP vô cớ). Lần đầu chạy chỉ ghi nhận mã đang có nếu đã cũ.
+  async function xuLyYeuCau() {
+    const y = await docYeuCau();
+    if (!y || !y.yc || y.yc === ycDaXuLy) return false;
+    ycDaXuLy = y.yc;
+    if (!(Date.now() - Date.parse(y.luc || 0) < 10 * 60_000)) return false;
+    let loi = null;
+    try {
+      const { status, json: j } = await mainPost('/api/ot/gc-guong/dong-bo', {});
+      if (status !== 200 || !j.ok) loi = `App chính đồng bộ lỗi: ${j.loi || j.detail || 'HTTP ' + status}`;
+    } catch (e) { loi = `Không gọi được app chính: ${e.message}`; }
+    await dayGuong({ ep: true, yc: y.yc, ycLoi: loi });
+    (loi ? logLoi : log)(`Gia công: yêu cầu đồng bộ ERP ${y.yc} từ điện thoại — ${loi || 'xong'}`);
+    return true;
+  }
+
+  return { dayGuong, dayPhieu, keoTrangThai, xuLyYeuCau };
 }
