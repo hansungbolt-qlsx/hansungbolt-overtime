@@ -133,7 +133,8 @@ export async function POST(req: Request) {
   if (!REASONS.includes(code as (typeof REASONS)[number])) {
     return NextResponse.json({ error: `Lý do không hợp lệ: ${code}` }, { status: 400 });
   }
-  const text = (body.reason_text || '').trim();
+  // Ghi chú thêm cho MỌI mã (anh Hữu 10/12/2026) — tối đa 120 ký tự (app chính ghép thêm "— Tổ trưởng … giờ")
+  const text = (body.reason_text || '').trim().slice(0, 120);
   if (code === 'ETC' && !text) {
     return NextResponse.json(
       { error: 'Lý do Khác (Etc) phải ghi rõ nội dung cụ thể' },

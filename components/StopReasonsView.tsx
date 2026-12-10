@@ -37,6 +37,14 @@ const SHORT: Record<string, string> = {
 const LABEL: Record<string, string> = Object.fromEntries(
   REASONS.map((r) => [r.code, r.label]),
 );
+// Ghi chú thêm cho MỌI mã (anh Hữu 10/12/2026): Etc bắt buộc; BD/NM/NR nhắc nên ghi rõ (không chặn);
+// mã khác tuỳ ý. Ghi chú về app chính → bấm giờ dừng trên Báo cáo hiệu suất để xem.
+const GHI_CHU_TOI_DA = 120;
+const NHAC: Record<string, string> = {
+  BD: 'Nên ghi rõ hư gì — vd hư bơm dầu, biến tần, kẹt máy…',
+  NM: 'Nên ghi rõ — vd khuôn nào hư, chờ búa, gãy bake…',
+  NR: 'Nên ghi rõ — vd hết NVL mã nào, NVL NG, thiếu long đền…',
+};
 
 type StopReason = {
   machine_code: string;
@@ -99,7 +107,7 @@ export default function StopReasonsView({
   const [saved, setSaved] = useState<Record<string, StopReason>>({});
   const [editing, setEditing] = useState<string | null>(null); // máy đang mở panel chọn
   const [pickCode, setPickCode] = useState<string>('');
-  const [etcText, setEtcText] = useState('');
+  const [noteText, setNoteText] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -137,7 +145,7 @@ export default function StopReasonsView({
     const cur = saved[machine];
     setEditing(machine);
     setPickCode(cur?.reason_code ?? '');
-    setEtcText(cur?.reason_code === 'ETC' ? (cur.reason_text ?? '') : '');
+    setNoteText(cur?.reason_text ?? '');
   };
 
   const submit = async (machine: string, code: string | null) => {
@@ -151,7 +159,7 @@ export default function StopReasonsView({
           date,
           machine_code: machine,
           reason_code: code,
-          reason_text: code === 'ETC' ? etcText.trim() : undefined,
+          reason_text: code ? noteText.trim() : undefined,
         }),
       });
       const data = await res.json();
@@ -237,6 +245,7 @@ export default function StopReasonsView({
                       <div className="text-[10px] leading-tight text-red-600 font-semibold">
                         {isCarryName(cur.created_by_name) && <span className="text-teal-700">↻ </span>}
                         {SHORT[cur.reason_code] ?? cur.reason_code}
+                        {cur.reason_text ? <span className="text-amber-600"> ✎</span> : null}
                       </div>
                     ) : (
                       <div className="text-[10px] leading-tight text-slate-400">chạy</div>
@@ -275,19 +284,35 @@ export default function StopReasonsView({
                         );
                       })}
                     </div>
-                    {pickCode === 'ETC' && (
-                      <input
-                        type="text"
-                        value={etcText}
-                        onChange={(e) => setEtcText(e.target.value)}
-                        placeholder="Ghi rõ lý do cụ thể…"
-                        className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm mb-2"
-                      />
+                    {pickCode && (
+                      <div className="mb-2">
+                        <div className="text-[11px] font-bold text-slate-600 mb-0.5">
+                          Ghi chú thêm{' '}
+                          {pickCode === 'ETC' ? (
+                            <span className="text-red-600">(bắt buộc)</span>
+                          ) : (
+                            <span className="font-normal text-slate-400">(không bắt buộc)</span>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={noteText}
+                          maxLength={GHI_CHU_TOI_DA}
+                          onChange={(e) => setNoteText(e.target.value)}
+                          placeholder={pickCode === 'ETC' ? 'Ghi rõ lý do cụ thể…' : 'Ghi rõ thêm nếu cần…'}
+                          className={`w-full border rounded-lg px-2 py-1.5 text-sm ${
+                            pickCode === 'ETC' && !noteText.trim() ? 'border-red-400' : 'border-slate-300'
+                          }`}
+                        />
+                        {NHAC[pickCode] && !noteText.trim() && (
+                          <div className="text-[11px] text-amber-700 mt-0.5">💡 {NHAC[pickCode]}</div>
+                        )}
+                      </div>
                     )}
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        disabled={busy || !pickCode || (pickCode === 'ETC' && !etcText.trim())}
+                        disabled={busy || !pickCode || (pickCode === 'ETC' && !noteText.trim())}
                         onClick={() => void submit(m, pickCode)}
                         className="flex-1 rounded-lg bg-brand-teal text-white text-sm font-bold py-1.5 disabled:opacity-40"
                       >
