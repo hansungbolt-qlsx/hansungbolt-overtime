@@ -159,6 +159,25 @@ with sync_playwright() as pw:
     bang = pg.locator("table").last.inner_text()
     kiem("080315-JM6R-DH" in bang and "050125-AM1Z-H" in bang, "bảng đối chiếu hiện mã hàng", bang[:300])
 
+    print("4b. NP → mờ 'SX sau cùng' (ô nhập + bảng đối chiếu)")
+    pg.get_by_role("button", name=re.compile("^RL-02")).click(); pg.wait_for_timeout(300)
+    nhan_o = lambda: pg.locator(O_MA).locator("xpath=..").inner_text()  # noqa: E731
+    kiem(nhan_o().startswith("Mã hàng"), "chưa chọn NP → nhãn 'Mã hàng'", nhan_o())
+    pg.get_by_role("button", name=re.compile("^NP — ")).click(); pg.wait_for_timeout(150)
+    kiem(nhan_o().startswith("SX sau cùng"), "chọn NP → nhãn 'SX sau cùng'", nhan_o())
+    kiem("opacity-60" in (pg.locator(O_MA).locator("xpath=../..").get_attribute("class") or ""), "khối mã hàng mờ")
+    kiem(pg.get_by_text(re.compile("hôm sau vẫn NP app tự lấy lại mã này")).count() == 1, "chú thích tự lấy lại")
+    pg.screenshot(path=str(ANH / "mh_np_mo.png"), full_page=True)
+    pg.get_by_role("button", name=re.compile("^ST — ")).click(); pg.wait_for_timeout(150)
+    kiem(nhan_o().startswith("Mã hàng") and "opacity-60" not in (pg.locator(O_MA).locator("xpath=../..").get_attribute("class") or ""),
+         "đổi sang ST → lại 'Mã hàng', hết mờ", nhan_o())
+    pg.get_by_role("button", name="Đóng", exact=True).click(); pg.wait_for_timeout(200)
+    dong24 = pg.locator("table").last.locator("tr", has_text="RL-24")
+    kiem("SX sau cùng" in dong24.inner_text() and "opacity-50" in dong24.inner_html(), "đối chiếu: RL-24 NP mờ 'SX sau cùng'",
+         dong24.inner_text())
+    dongsm = pg.locator("table").last.locator("tr", has_text="SM-02")
+    kiem("Mã hàng" in dongsm.inner_text() and "SX sau cùng" not in dongsm.inner_text(), "đối chiếu: SM-02 BD giữ 'Mã hàng'")
+
     print("5. CT-01 không có mã tự động")
     pg.get_by_role("button", name=re.compile("^CT-01")).click(); pg.wait_for_timeout(300)
     kiem(pg.locator(O_MA).input_value() == "" and pg.get_by_text(re.compile("Chưa có mã tự động")).count() == 1,

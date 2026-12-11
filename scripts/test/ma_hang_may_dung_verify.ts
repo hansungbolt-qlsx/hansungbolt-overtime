@@ -127,6 +127,20 @@ async function main() {
   await post({ date: '2026-12-10', machine_code: 'CT-01', reason_code: 'BD' });
   ok(dong('2026-12-11', 'CT-01')?.item_code === '080290-FM6R-D', 'sửa lý do (không gửi mã) → không xoá mã dòng tự chép');
 
+  // ── 5b. NP nhiều ngày liền: mã SX sau cùng tự lấy lại mỗi ngày (anh Hữu 11/12/2026) ──
+  console.log('5b. NP nhiều ngày');
+  nap(); datGio('2026-12-10T15:40');
+  datPhien(RL);
+  await post({ date: '2026-12-10', machine_code: 'RL-02', reason_code: 'NP', item_code: '050125-AM1Z-H' });
+  datGio('2026-12-11T08:00');
+  await get('date=2026-12-11');
+  ok(dong('2026-12-11', 'RL-02')?.reason_code === 'NP' && dong('2026-12-11', 'RL-02')?.item_code === '050125-AM1Z-H',
+    'hôm sau vẫn NP → tự lấy lại mã ngày cũ', dong('2026-12-11', 'RL-02'));
+  datGio('2026-12-12T08:00');
+  await get('date=2026-12-12');
+  ok(dong('2026-12-12', 'RL-02')?.reason_code === 'NP' && dong('2026-12-12', 'RL-02')?.item_code === '050125-AM1Z-H',
+    'ngày thứ 3 vẫn NP → vẫn mã đó', dong('2026-12-12', 'RL-02'));
+
   // ── 6. Giao diện (đọc nguồn) ──
   console.log('6. Giao diện');
   const src = readFileSync('components/StopReasonsView.tsx', 'utf8');

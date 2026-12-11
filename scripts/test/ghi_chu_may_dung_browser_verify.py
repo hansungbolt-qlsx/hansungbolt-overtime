@@ -120,7 +120,7 @@ with sync_playwright() as pw:
     pg.get_by_role("button", name=re.compile("^SM-06")).click(); pg.wait_for_timeout(300)
     o = pg.locator("input[maxlength='120']")
     kiem(o.count() == 1 and o.input_value() == "Hư bơm", "ô ghi chú điền sẵn 'Hư bơm'", o.input_value() if o.count() else "")
-    kiem(pg.get_by_text("(không bắt buộc)").count() == 1, "MT: không bắt buộc")
+    kiem(pg.get_by_text("(không bắt buộc)", exact=True).count() == 1, "MT: không bắt buộc")
     pg.get_by_role("button", name=re.compile("^BD — Hư máy")).click()
     kiem(pg.get_by_text(re.compile("Nên ghi rõ hư gì")).count() == 0, "có chữ rồi → không nhắc")
     o.fill(""); pg.wait_for_timeout(100)

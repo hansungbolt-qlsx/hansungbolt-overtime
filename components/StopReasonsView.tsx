@@ -280,10 +280,12 @@ export default function StopReasonsView({
                       const v = normItem(itemText);
                       const sai = !!v && !itemHopLe(v);
                       const sua = !!v && v !== auto?.item_code;
+                      // anh Hữu 11/12/2026: NP (không có kế hoạch) → mã này là mã SẢN XUẤT SAU CÙNG, hiện mờ
+                      const sc = pickCode === 'NP';
                       return (
-                        <div className="mb-2">
+                        <div className={`mb-2 ${sc ? 'opacity-60' : ''}`}>
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">Mã hàng</span>
+                            <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">{sc ? 'SX sau cùng' : 'Mã hàng'}</span>
                             <input
                               type="text"
                               value={itemText}
@@ -311,7 +313,9 @@ export default function StopReasonsView({
                           <div className={`text-[11px] mt-0.5 ${sai ? 'text-red-600' : sua ? 'text-amber-700' : 'text-slate-500'}`}>
                             {sai
                               ? 'Mã chưa đúng dạng (vd 650320-F62W-SP)'
-                              : sua
+                              : sc
+                                ? 'Không có kế hoạch — mã sản xuất sau cùng; hôm sau vẫn NP app tự lấy lại mã này'
+                                : sua
                                 ? `✎ Tổ trưởng sửa${auto ? ` — tự động: ${auto.item_code}` : ''}`
                                 : auto
                                   ? `⚙ Tự động · ERP hoàn thành ${ddmm(auto.src_date)} — sai thì gõ mã đúng`
@@ -439,8 +443,8 @@ export default function StopReasonsView({
                         <span className="text-slate-500"> — {r.reason_text}</span>
                       ) : null}
                       {CO_MA_HANG.has(groupOf(mc)) && (r.item_code || autoItems[mc]) ? (
-                        <div className="text-[11px] text-slate-500">
-                          Mã hàng <b className="font-mono text-brand-navy whitespace-nowrap">{r.item_code || autoItems[mc]?.item_code}</b>
+                        <div className={`text-[11px] text-slate-500 ${r.reason_code === 'NP' ? 'opacity-50' : ''}`}>
+                          {r.reason_code === 'NP' ? 'SX sau cùng' : 'Mã hàng'} <b className="font-mono text-brand-navy whitespace-nowrap">{r.item_code || autoItems[mc]?.item_code}</b>
                           {r.item_code ? <span className="text-amber-700"> ✎</span> : <span className="text-slate-400"> ⚙</span>}
                         </div>
                       ) : null}
@@ -465,7 +469,8 @@ export default function StopReasonsView({
         nguyên lý do). Máy nào <b>chạy lại</b> thì bấm máy → “Máy có chạy — bỏ”; máy mới dừng
         thì bấm máy → chọn lý do. Lý do tự cập nhật sang app chính, hôm sau đối chiếu với sản
         lượng ERP. <b>Mã hàng</b> điền sẵn theo mã máy hoàn thành gần nhất trên ERP — sai thì gõ
-        mã đang sản xuất (mã tổ trưởng sửa được ưu tiên khi chốt dừng máy).
+        mã đang sản xuất (mã tổ trưởng sửa được ưu tiên khi chốt dừng máy). Máy dừng <b>NP</b> (không
+        có kế hoạch) hiện mờ <b>SX sau cùng</b> — hôm sau vẫn NP thì tự lấy lại mã này.
       </p>
       ) : (
       <p className="mt-1">
