@@ -79,6 +79,17 @@ async function main() {
   ok(!(db.machine_auto_items as R[]).some((x) => x.item_date === '2026-11-20'), 'tự xoá ngày cũ > 10 ngày');
   r = await putItems({ date: '2026-12-11', items: [{ machine_code: 'RL-02', item_code: '071245-F14W-A', src_date: '2026-12-08' }] });
   ok((db.machine_auto_items as R[]).filter((x) => x.item_date === '2026-12-11').length === 1, 'đẩy lại = thay toàn bộ ngày');
+  // rà soát 11/12: kiểm đầu vào + ghi trước rồi mới xoá
+  r = await putItems({ date: '2026-12-11', items: { x: 1 } });
+  ok(r.status === 400, 'items không phải danh sách → 400 (không 500)', r.status);
+  r = await putItems({ date: '2026-12-11', items: [
+    { machine_code: 'HD-01', item_code: '071245-F14W-A' }, { machine_code: 'RL-02', item_code: 'AB' },
+    { machine_code: 'RL-02; drop', item_code: '071245-F14W-A' }, null ] });
+  ok(r.status === 200 && r.json.n === 0, 'bỏ máy HD / mã sai dạng / máy bậy / phần tử null', r.json);
+  ok((db.machine_auto_items as R[]).filter((x) => x.item_date === '2026-12-11').length === 1, 'danh sách rỗng sau lọc → KHÔNG xoá mã đang có');
+  r = await putItems({ date: '2026-12-11', items: [{ machine_code: 'RL-02', item_code: '080130-ZM6R-D', src_date: '2026-12-10' }] });
+  ok((db.machine_auto_items as R[]).filter((x) => x.item_date === '2026-12-11').length === 1
+    && (db.machine_auto_items as R[]).find((x) => x.item_date === '2026-12-11')?.item_code === '080130-ZM6R-D', 'cập nhật mã cùng máy (upsert, không trùng dòng)');
   await putItems({ date: '2026-12-11', items: [
     { machine_code: 'RL-02', item_code: '071245-F14W-A', src_date: '2026-12-08' },
     { machine_code: 'SM-02', item_code: '650320-F62W-SP', src_date: '2026-12-08' },

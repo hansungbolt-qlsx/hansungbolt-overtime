@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { addDaysISO, isoVN } from '@/lib/stop-carry-shared';
+import { addDaysISO, isoVN, itemHopLe, normItem } from '@/lib/stop-carry-shared';
 
 export const runtime = 'nodejs';
 
@@ -11,6 +11,7 @@ export const runtime = 'nodejs';
 // body: { date, items: [{ machine_code, item_code, src_date? }] } — THAY TOÀN BỘ ngày đó.
 // Bảng chỉ giữ GIU_NGAY ngày gần nhất (tự xoá ngày cũ) — dữ liệu chính nằm ở app chính.
 const GIU_NGAY = 10;
+const MAY_HOP_LE = /^(RL|SM|CT)-[A-Z0-9]{1,6}$/;
 
 export async function PUT(req: Request) {
   const session = await getSession();
@@ -30,12 +31,16 @@ export async function PUT(req: Request) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return NextResponse.json({ error: 'Thiếu ngày' }, { status: 400 });
   }
+  if (!Array.isArray(body.items)) {
+    return NextResponse.json({ error: 'items phải là danh sách' }, { status: 400 });
+  }
   const rows = [];
   const now = new Date().toISOString();
-  for (const it of body.items ?? []) {
-    const machine = String(it.machine_code || '').trim().toUpperCase();
-    const item = String(it.item_code || '').trim().toUpperCase().slice(0, 40);
-    if (!machine || !item) continue;
+  // rà soát 11/12/2026: chỉ nhận máy RL/SM/CT + mã đúng dạng (cùng luật ô Mã hàng của tổ trưởng)
+  for (const it of body.items) {
+    const machine = String(it?.machine_code || '').trim().toUpperCase();
+    const item = normItem(String(it?.item_code || ''));
+    if (!MAY_HOP_LE.test(machine) || !itemHopLe(item)) continue;
     const src = String(it.src_date || '').slice(0, 10);
     rows.push({
       item_date: date,
@@ -45,11 +50,29 @@ export async function PUT(req: Request) {
       updated_at: now,
     });
   }
-  const { error: dErr } = await supabaseAdmin.from('machine_auto_items').delete().eq('item_date', date);
-  if (dErr) return NextResponse.json({ error: dErr.message }, { status: 500 });
+  // Danh sách rỗng → không đụng (tránh xoá sạch mã của ngày vì 1 lượt tính lỗi)
   if (rows.length) {
-    const { error } = await supabaseAdmin.from('machine_auto_items').insert(rows);
+    // Ghi trước (upsert theo khoá ngày+máy) rồi mới xoá máy không còn trong danh sách → lỗi giữa chừng
+    // không làm mất mã cả ngày (trước: xoá hết rồi chèn).
+    const { error } = await supabaseAdmin
+      .from('machine_auto_items')
+      .upsert(rows, { onConflict: 'item_date,machine_code' });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    const giu = new Set(rows.map((r) => r.machine_code));
+    const { data: cu, error: sErr } = await supabaseAdmin
+      .from('machine_auto_items')
+      .select('machine_code')
+      .eq('item_date', date);
+    if (sErr) return NextResponse.json({ error: sErr.message }, { status: 500 });
+    const bo = (cu ?? []).map((r: { machine_code: string }) => r.machine_code).filter((m) => !giu.has(m));
+    if (bo.length) {
+      const { error: dErr } = await supabaseAdmin
+        .from('machine_auto_items')
+        .delete()
+        .eq('item_date', date)
+        .in('machine_code', bo);
+      if (dErr) return NextResponse.json({ error: dErr.message }, { status: 500 });
+    }
   }
   // dọn ngày cũ — lỗi không chặn
   await supabaseAdmin.from('machine_auto_items').delete().lt('item_date', addDaysISO(isoVN(), -GIU_NGAY));
