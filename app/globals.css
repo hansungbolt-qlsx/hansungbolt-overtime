@@ -66,3 +66,17 @@ body {
   max-height: 52vh !important;
   object-fit: cover;
 }
+
+/* ── Chống iPhone tự phóng to khi chạm ô nhập (anh Hữu 11/12/2026) ─────────
+   Safari iOS phóng to cả trang khi chạm ô nhập có chữ < 16px → tổ trưởng phải
+   thu nhỏ lại mới thao tác tiếp. Trước đây sửa lẻ từng ô (Kho sơn, chọn ngày…)
+   nên màn làm sau vẫn sót. Nay 1 luật CHUNG: trên thiết bị cảm ứng (điện thoại,
+   máy tính bảng) MỌI ô gõ/chọn tối thiểu 16px; máy tính (chuột) giữ nguyên cỡ cũ.
+   Không khoá phóng to bằng viewport — người dùng vẫn chụm 2 ngón phóng to được. */
+@media (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
