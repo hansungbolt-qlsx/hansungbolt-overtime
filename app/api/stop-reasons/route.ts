@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { carryForward, followSource, isoVN } from '@/lib/stop-carry';
+import { CARRY_DEPTS, carryForward, followSource, isoVN } from '@/lib/stop-carry';
+import { itemHopLe, normItem } from '@/lib/stop-carry-shared';
 
 export const runtime = 'nodejs';
 
@@ -51,7 +52,7 @@ export async function GET(req: Request) {
 
   let q = supabaseAdmin
     .from('machine_stop_reasons')
-    .select('stop_date, machine_code, department, reason_code, reason_text, created_by_name, updated_at, dismissed')
+    .select('stop_date, machine_code, department, reason_code, reason_text, item_code, created_by_name, updated_at, dismissed')
     .eq('stop_date', date)
     .order('machine_code');
   if (!includeAll) q = q.eq('dismissed', false);
@@ -73,7 +74,19 @@ export async function GET(req: Request) {
   if (eqErr) {
     return NextResponse.json({ error: eqErr.message }, { status: 500 });
   }
-  return NextResponse.json({ date, reasons: reasons ?? [], machines: machines ?? [] });
+  // Mã hàng TỰ ĐỘNG máy RL/SM/CT (anh Hữu 11/12/2026) — chỉ màn Máy dừng của RL (+ admin/qlsx xem);
+  // poller app chính (all=1) không cần → không đọc, đỡ lưu lượng. Lỗi → để trống, không chặn việc xem.
+  let auto_items: Array<{ machine_code: string; item_code: string; src_date: string | null }> = [];
+  const xemRL = session.role !== 'leader' || CARRY_DEPTS.includes(session.department as (typeof CARRY_DEPTS)[number]);
+  if (!includeAll && xemRL) {
+    const { data: ai, error: aiErr } = await supabaseAdmin
+      .from('machine_auto_items')
+      .select('machine_code, item_code, src_date')
+      .eq('item_date', date);
+    if (aiErr) console.error('stop-reasons: đọc mã tự động lỗi', aiErr.message);
+    else auto_items = ai ?? [];
+  }
+  return NextResponse.json({ date, reasons: reasons ?? [], machines: machines ?? [], auto_items });
 }
 
 // POST /api/stop-reasons — tổ trưởng ghi/sửa/bỏ 1 máy
@@ -93,6 +106,7 @@ export async function POST(req: Request) {
     machine_code?: string;
     reason_code?: string | null;
     reason_text?: string;
+    item_code?: string | null;
   };
   try {
     body = await req.json();
@@ -154,6 +168,13 @@ export async function POST(req: Request) {
   if (session.role === 'leader' && session.department && eq.department !== session.department) {
     return NextResponse.json({ error: 'Máy không thuộc bộ phận của bạn' }, { status: 403 });
   }
+  // Mã hàng tổ trưởng sửa tay (anh Hữu 11/12/2026) — CHỈ máy bộ phận RL (RL/SM/CT); chỉ ghi khi body CÓ
+  // trường item_code (trống/null = theo mã tự động). Không gửi trường = giữ nguyên mã đã lưu.
+  const coItem = 'item_code' in body && CARRY_DEPTS.includes(eq.department as (typeof CARRY_DEPTS)[number]);
+  const item = coItem ? normItem(body.item_code) : '';
+  if (item && !itemHopLe(item)) {
+    return NextResponse.json({ error: `Mã hàng không đúng dạng: ${item}` }, { status: 400 });
+  }
 
   const { error } = await supabaseAdmin.from('machine_stop_reasons').upsert(
     {
@@ -162,6 +183,7 @@ export async function POST(req: Request) {
       department: eq.department,
       reason_code: code,
       reason_text: code === 'ETC' ? text : text || null,
+      ...(coItem ? { item_code: item || null } : {}),
       created_by: session.userId,
       created_by_name: session.fullName,
       dismissed: false,
@@ -170,7 +192,9 @@ export async function POST(req: Request) {
     { onConflict: 'stop_date,machine_code' },
   );
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  await followToday(date, machine, { code, text: code === 'ETC' ? text : text || null });
+  await followToday(date, machine, {
+    code, text: code === 'ETC' ? text : text || null, ...(coItem ? { item: item || null } : {}),
+  });
   return NextResponse.json({ ok: true });
 }
 
@@ -179,7 +203,7 @@ export async function POST(req: Request) {
 async function followToday(
   date: string,
   machine: string,
-  reason: { code: string; text: string | null } | null,
+  reason: { code: string; text: string | null; item?: string | null } | null,
 ) {
   const today = isoVN();
   if (date >= today) return;

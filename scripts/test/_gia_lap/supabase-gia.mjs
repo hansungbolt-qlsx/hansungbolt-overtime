@@ -16,7 +16,9 @@ const COT = {
   users: ['id', 'full_name'],
   // Máy dừng (anh Hữu 06/11/2026 — bài kiểm RL tự chép)
   machine_stop_reasons: ['id', 'stop_date', 'machine_code', 'department', 'reason_code', 'reason_text',
-    'created_by', 'created_by_name', 'created_at', 'updated_at', 'dismissed'],
+    'item_code', 'created_by', 'created_by_name', 'created_at', 'updated_at', 'dismissed'],
+  // Mã hàng tự động RL/SM/CT (anh Hữu 11/12/2026, docs/sql/32)
+  machine_auto_items: ['item_date', 'machine_code', 'item_code', 'src_date', 'updated_at'],
 };
 const MAC_DINH = {
   overtime_registrations: { shift: 'PM', status: 'pending' },

@@ -56,7 +56,8 @@ async function main() {
   ok(src.includes("reason_text: code ? noteText.trim() : undefined"), 'gửi ghi chú cho mọi mã');
   ok(src.includes("setNoteText(cur?.reason_text ?? '')"), 'mở máy → điền sẵn ghi chú cũ');
   ok(src.includes('maxLength={GHI_CHU_TOI_DA}') && src.includes('const GHI_CHU_TOI_DA = 120;'), 'ô nhập tối đa 120');
-  ok(/disabled=\{busy \|\| !pickCode \|\| \(pickCode === 'ETC' && !noteText\.trim\(\)\)\}/.test(src), 'chỉ Etc chặn Lưu khi trống');
+  // 11/12/2026: thêm điều kiện mã hàng RL sai dạng (ô Mã hàng) — ghi chú vẫn chỉ Etc bắt buộc
+  ok(/disabled=\{busy \|\| !pickCode \|\| \(pickCode === 'ETC' && !noteText\.trim\(\)\)\s*\|\| \(CO_MA_HANG/.test(src), 'chỉ Etc chặn Lưu khi trống');
   ok(['BD', 'NM', 'NR'].every((c) => new RegExp(`\\b${c}: '`).test(src)), 'nhắc BD/NM/NR');
 
   Date.now = goc;

@@ -4,7 +4,7 @@
 // CẢ NGÀY không sản xuất — 1 lý do / máy / ngày. App chính poll về điền TV Kết
 // quả ngày (người tổng hợp TV vẫn là người chốt cuối, sửa đè được).
 import { useCallback, useEffect, useState } from 'react';
-import { isCarryName } from '@/lib/stop-carry-shared';
+import { isCarryName, itemHopLe, normItem } from '@/lib/stop-carry-shared';
 import DateButton from './DateButton';
 
 // 9 mã dừng máy (anh Hữu chốt 09/12/2026, dùng chung HD + RL) — cùng thứ tự, tên, "gồm" với
@@ -50,9 +50,16 @@ type StopReason = {
   machine_code: string;
   reason_code: string;
   reason_text: string | null;
+  item_code?: string | null;
   created_by_name: string | null;
   updated_at?: string;
 };
+
+// Mã hàng máy RL/SM/CT (anh Hữu 11/12/2026): app chính tự tính (mã hoàn thành gần nhất ERP) và đẩy lên;
+// tổ trưởng sửa tay khi sai — bản tổ trưởng được ưu tiên khi chốt Lịch sử dừng máy. HD không có ô này.
+type AutoItem = { item_code: string; src_date: string | null };
+const CO_MA_HANG = new Set(['RL', 'SM', 'CT']);
+const ddmm = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '');
 
 function fmtTimeVN(iso?: string): string {
   if (!iso) return '';
@@ -108,6 +115,8 @@ export default function StopReasonsView({
   const [editing, setEditing] = useState<string | null>(null); // máy đang mở panel chọn
   const [pickCode, setPickCode] = useState<string>('');
   const [noteText, setNoteText] = useState('');
+  const [itemText, setItemText] = useState('');
+  const [autoItems, setAutoItems] = useState<Record<string, AutoItem>>({});
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -123,6 +132,9 @@ export default function StopReasonsView({
       const map: Record<string, StopReason> = {};
       for (const r of data.reasons ?? []) map[r.machine_code] = r;
       setSaved(map);
+      const ai: Record<string, AutoItem> = {};
+      for (const a of data.auto_items ?? []) ai[a.machine_code] = { item_code: a.item_code, src_date: a.src_date };
+      setAutoItems(ai);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Lỗi tải dữ liệu');
     } finally {
@@ -146,11 +158,17 @@ export default function StopReasonsView({
     setEditing(machine);
     setPickCode(cur?.reason_code ?? '');
     setNoteText(cur?.reason_text ?? '');
+    setItemText(cur?.item_code || autoItems[machine]?.item_code || '');
   };
 
   const submit = async (machine: string, code: string | null) => {
     setBusy(true);
     setError('');
+    // Mã hàng: gửi khi KHÁC mã tự động (null = theo tự động, kể cả khi tự động đổi về sau)
+    const v = normItem(itemText);
+    const itemBody = code && CO_MA_HANG.has(groupOf(machine))
+      ? { item_code: v && v !== autoItems[machine]?.item_code ? v : null }
+      : {};
     try {
       const res = await fetch('/api/stop-reasons', {
         method: 'POST',
@@ -160,6 +178,7 @@ export default function StopReasonsView({
           machine_code: machine,
           reason_code: code,
           reason_text: code ? noteText.trim() : undefined,
+          ...itemBody,
         }),
       });
       const data = await res.json();
@@ -256,6 +275,51 @@ export default function StopReasonsView({
                     <div className="text-sm font-bold text-brand-navy mb-2">
                       {m} — lý do dừng cả ngày
                     </div>
+                    {CO_MA_HANG.has(groupOf(m)) && (() => {
+                      const auto = autoItems[m];
+                      const v = normItem(itemText);
+                      const sai = !!v && !itemHopLe(v);
+                      const sua = !!v && v !== auto?.item_code;
+                      return (
+                        <div className="mb-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">Mã hàng</span>
+                            <input
+                              type="text"
+                              value={itemText}
+                              maxLength={40}
+                              autoCapitalize="characters"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              onChange={(e) => setItemText(e.target.value.toUpperCase())}
+                              placeholder="Gõ mã đang sản xuất…"
+                              className={`flex-1 min-w-0 border rounded-lg px-2 py-1.5 text-sm font-mono font-bold text-brand-navy ${
+                                sai ? 'border-red-400' : sua ? 'border-amber-400 bg-amber-50' : 'border-slate-300'
+                              }`}
+                            />
+                            {auto && sua && (
+                              <button
+                                type="button"
+                                onClick={() => setItemText(auto.item_code)}
+                                title="Dùng lại mã tự động"
+                                className="rounded-lg border border-slate-300 text-slate-600 text-sm font-bold px-2 py-1.5"
+                              >
+                                ↺
+                              </button>
+                            )}
+                          </div>
+                          <div className={`text-[11px] mt-0.5 ${sai ? 'text-red-600' : sua ? 'text-amber-700' : 'text-slate-500'}`}>
+                            {sai
+                              ? 'Mã chưa đúng dạng (vd 650320-F62W-SP)'
+                              : sua
+                                ? `✎ Tổ trưởng sửa${auto ? ` — tự động: ${auto.item_code}` : ''}`
+                                : auto
+                                  ? `⚙ Tự động · ERP hoàn thành ${ddmm(auto.src_date)} — sai thì gõ mã đúng`
+                                  : 'Chưa có mã tự động — gõ mã đang sản xuất (không bắt buộc)'}
+                          </div>
+                        </div>
+                      );
+                    })()}
                     <div className="text-[11px] text-slate-500 mb-1">
                       <span className="text-emerald-700 font-bold">Xanh</span> = dừng có kế hoạch (không tính tổn thất) ·{' '}
                       <span className="text-red-600 font-bold">Đỏ</span> = tổn thất
@@ -312,7 +376,8 @@ export default function StopReasonsView({
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        disabled={busy || !pickCode || (pickCode === 'ETC' && !noteText.trim())}
+                        disabled={busy || !pickCode || (pickCode === 'ETC' && !noteText.trim())
+                          || (CO_MA_HANG.has(groupOf(m)) && !!normItem(itemText) && !itemHopLe(normItem(itemText)))}
                         onClick={() => void submit(m, pickCode)}
                         className="flex-1 rounded-lg bg-brand-teal text-white text-sm font-bold py-1.5 disabled:opacity-40"
                       >
@@ -373,6 +438,12 @@ export default function StopReasonsView({
                       {r.reason_text ? (
                         <span className="text-slate-500"> — {r.reason_text}</span>
                       ) : null}
+                      {CO_MA_HANG.has(groupOf(mc)) && (r.item_code || autoItems[mc]) ? (
+                        <div className="text-[11px] text-slate-500">
+                          Mã hàng <b className="font-mono text-brand-navy whitespace-nowrap">{r.item_code || autoItems[mc]?.item_code}</b>
+                          {r.item_code ? <span className="text-amber-700"> ✎</span> : <span className="text-slate-400"> ⚙</span>}
+                        </div>
+                      ) : null}
                     </td>
                     <td className={`px-3 py-1.5 whitespace-nowrap ${auto || carried ? 'italic text-teal-700' : 'text-slate-500'}`}>
                       {auto ? '⚙ KHSX tự động' : carried ? `↻ ${r.created_by_name}` : r.created_by_name}{' '}
@@ -393,7 +464,8 @@ export default function StopReasonsView({
         Máy đang dừng của <b>ngày làm việc trước</b> được <b>tự chép sang hôm nay</b> (giữ
         nguyên lý do). Máy nào <b>chạy lại</b> thì bấm máy → “Máy có chạy — bỏ”; máy mới dừng
         thì bấm máy → chọn lý do. Lý do tự cập nhật sang app chính, hôm sau đối chiếu với sản
-        lượng ERP.
+        lượng ERP. <b>Mã hàng</b> điền sẵn theo mã máy hoàn thành gần nhất trên ERP — sai thì gõ
+        mã đang sản xuất (mã tổ trưởng sửa được ưu tiên khi chốt dừng máy).
       </p>
       ) : (
       <p className="mt-1">

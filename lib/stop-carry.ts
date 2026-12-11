@@ -8,6 +8,8 @@
 //   · CHỈ chép máy CHƯA có dòng của hôm nay (kể cả dòng đã bỏ) — không bao giờ đè bản
 //     tổ trưởng ghi; chèn kiểu ON CONFLICT DO NOTHING nên 2 người mở cùng lúc không trùng.
 //   · Không chép vào Chủ nhật (giờ VN).
+//   · Mã hàng tổ trưởng sửa tay (item_code, anh Hữu 11/12/2026) chép theo luôn — máy dừng
+//     nhiều ngày vẫn là mã đó; NULL = theo mã tự động app chính.
 //   · Tổ trưởng sửa/bỏ máy ở NGÀY NGUỒN sau khi đã chép (vd. sáng nay sửa danh sách hôm
 //     qua) → dòng tự chép hôm nay của máy đó (nếu tổ trưởng chưa đụng) đi theo.
 // Nhắc: từ 15:30, hạn 16:00 (giờ VN, trừ Chủ nhật) tổ trưởng RL chưa mở tab Máy dừng hôm nay →
@@ -40,6 +42,7 @@ type SrcRow = {
   machine_code: string;
   reason_code: string | null;
   reason_text: string | null;
+  item_code: string | null;
   dismissed: boolean | null;
 };
 
@@ -71,7 +74,7 @@ export async function carryForward(today: string): Promise<{ inserted: number; f
   // dù đã bỏ hết vẫn là ngày nguồn, để không lôi máy dừng cũ hơn sống lại)
   const { data: win, error: wErr } = await supabaseAdmin
     .from('machine_stop_reasons')
-    .select('stop_date, machine_code, reason_code, reason_text, dismissed')
+    .select('stop_date, machine_code, reason_code, reason_text, item_code, dismissed')
     .in('machine_code', codes)
     .gte('stop_date', addDaysISO(today, -CARRY_WINDOW_DAYS))
     .lt('stop_date', today);
@@ -96,6 +99,7 @@ export async function carryForward(today: string): Promise<{ inserted: number; f
       department: machines.get(r.machine_code),
       reason_code: r.reason_code,
       reason_text: r.reason_text,
+      item_code: r.item_code ?? null,
       created_by: null,
       created_by_name: carryLabel(from),
       dismissed: false,
@@ -117,7 +121,7 @@ export async function followSource(
   date: string,
   machine: string,
   today: string,
-  reason: { code: string; text: string | null } | null,
+  reason: { code: string; text: string | null; item?: string | null } | null,
 ): Promise<boolean> {
   if (date >= today) return false;
   const { data: row, error } = await supabaseAdmin
@@ -129,7 +133,12 @@ export async function followSource(
   if (error) throw new Error(error.message);
   if (!row || row.dismissed || row.created_by || row.created_by_name !== carryLabel(date)) return false;
   const patch = reason
-    ? { reason_code: reason.code, reason_text: reason.text, updated_at: new Date().toISOString() }
+    ? {
+        reason_code: reason.code,
+        reason_text: reason.text,
+        ...('item' in reason ? { item_code: reason.item ?? null } : {}),
+        updated_at: new Date().toISOString(),
+      }
     : { dismissed: true, updated_at: new Date().toISOString() };
   const { error: uErr } = await supabaseAdmin
     .from('machine_stop_reasons')

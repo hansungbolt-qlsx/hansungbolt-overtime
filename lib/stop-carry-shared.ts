@@ -32,6 +32,15 @@ export function isCarryName(name: string | null | undefined): boolean {
   return (name ?? '').startsWith(CARRY_PREFIX);
 }
 
+/** Mã hàng tổ trưởng RL gõ ở màn Máy dừng (anh Hữu 11/12/2026): bỏ khoảng trắng, chữ HOA.
+ *  Hợp lệ = dạng mã ERP (chữ/số/#, gạch ngang, 4–40 ký tự) — vd 650320-F62W-SP, #80160-CD5H. */
+export function normItem(s: string | null | undefined): string {
+  return (s ?? '').replace(/\s+/g, '').toUpperCase();
+}
+export function itemHopLe(s: string): boolean {
+  return /^[A-Z0-9#][A-Z0-9#-]{3,39}$/.test(s);
+}
+
 /** Đến giờ nhắc chưa: từ 15:30 giờ VN, không phải Chủ nhật. */
 export function remindDue(ms: number = Date.now()): boolean {
   const d = new Date(ms + 7 * 3600 * 1000);
