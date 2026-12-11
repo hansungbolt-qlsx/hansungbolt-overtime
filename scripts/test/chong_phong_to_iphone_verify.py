@@ -92,8 +92,12 @@ VAI = [("leader", "HD"), ("leader", "RL"), ("leader", "CO"), ("worker", "HD"), (
 T = datetime(2026, 12, 11, 10, 0, tzinfo=VN)
 tong_o = 0
 
+import os  # noqa: E402
+TRINH_DUYET = os.environ.get('TRINH_DUYET', 'chromium')   # TRINH_DUYET=webkit → lõi Safari iPhone
+
 with sync_playwright() as pw:
-    br = pw.chromium.launch()
+    br = getattr(pw, TRINH_DUYET).launch()
+    print('Trình duyệt:', TRINH_DUYET)
     for w in (320, 375, 390):
         for role, dept in VAI:
             ctx = br.new_context(viewport={"width": w, "height": 800}, is_mobile=True, has_touch=True, device_scale_factor=2)
@@ -108,7 +112,14 @@ with sync_playwright() as pw:
                     continue
                 b.first.click(); pg.wait_for_timeout(1300)
                 if tab == "Máy dừng hôm nay" and dept == "RL":
-                    pg.get_by_role("button", name=re.compile("^RL-02")).click(); pg.wait_for_timeout(300)
+                    may = pg.get_by_role("button", name=re.compile("^RL-02"))
+                    try:
+                        may.wait_for(timeout=60000)   # chờ danh sách máy tải xong (WebKit chậm hơn Chromium)
+                    except Exception:
+                        pg.screenshot(path=str(ANH / "loi_rl02.png"), full_page=True)
+                        print("NÚT:", [x.inner_text()[:25] for x in pg.get_by_role("button").all()][:25])
+                        raise
+                    may.click(); pg.wait_for_timeout(300)
                     pg.get_by_role("button", name=re.compile("^NM — ")).click(); pg.wait_for_timeout(200)
                 k = pg.evaluate(DO); tong_o += k["n"]
                 kiem(not k["nho"], f"{ten} · {tab}: {k['n']} ô đều 16px", k["nho"][:5])
