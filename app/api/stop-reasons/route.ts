@@ -219,7 +219,17 @@ async function followToday(
 // sẵn để tổ trưởng không phải chọn lại. CHỈ chèn máy CHƯA có bản ghi ngày đó
 // (kể cả bản ghi đã dismissed — tổ trưởng bỏ rồi thì không tái sinh);
 // KHÔNG BAO GIỜ đè bản tổ trưởng ghi tay.
-// body: { date, items: [{ machine_code, reason_code, reason_text? }] }
+// body: { date, items: [{ machine_code, reason_code, reason_text? }], sync?, scope? }
+//
+// sync=true (anh Hữu 12/12/2026 — đổi mã máy trên KHSX phải sang NGAY, đúng trạng thái hiện tại):
+// chỉ áp cho HÔM NAY trở đi và chỉ đụng dòng DO KHSX TỰ ĐIỀN (created_by null + tên KHSX_AUTO
+// chưa bỏ, hoặc KHSX_AUTO_OFF) của máy thuộc `scope` (máy KHSX đang quản):
+//   · máy có trong items mà dòng tự điền khác mã/ghi chú (hoặc đã tự gỡ) → cập nhật lại;
+//   · máy trong scope KHÔNG còn trong items (KHSX về 'Máy chạy') → gỡ: dismissed + tên KHSX_AUTO_OFF.
+// Dòng tổ trưởng ghi/sửa (created_by có) hoặc tổ trưởng đã BỎ (dismissed, tên vẫn KHSX_AUTO) → KHÔNG đụng.
+// Không gửi sync (app chính cũ) → y như trước: chỉ chèn máy chưa có dòng.
+const KHSX_AUTO = 'KHSX tự động';
+const KHSX_AUTO_OFF = 'KHSX tự động (máy chạy lại)';
 export async function PUT(req: Request) {
   const session = await getSession();
   if (!session || session.role !== 'admin') {
@@ -228,6 +238,8 @@ export async function PUT(req: Request) {
   let body: {
     date?: string;
     items?: Array<{ machine_code?: string; reason_code?: string; reason_text?: string }>;
+    sync?: boolean;
+    scope?: string[];
   };
   try {
     body = await req.json();
@@ -236,13 +248,25 @@ export async function PUT(req: Request) {
   }
   const date = (body.date || todayVN()).slice(0, 10);
   const items = body.items ?? [];
+  const scope = new Set(
+    (Array.isArray(body.scope) ? body.scope : []).map((m) => String(m || '').trim()).filter(Boolean),
+  );
+  // ngày cũ = lịch sử → chỉ chèn như trước; scope rỗng = không biết KHSX quản máy nào → chỉ chèn
+  const sync = body.sync === true && date >= todayVN() && scope.size > 0;
 
   const { data: existing, error: exErr } = await supabaseAdmin
     .from('machine_stop_reasons')
-    .select('machine_code')
+    .select('machine_code, reason_code, reason_text, created_by, created_by_name, dismissed')
     .eq('stop_date', date);
   if (exErr) return NextResponse.json({ error: exErr.message }, { status: 500 });
   const taken = new Set((existing ?? []).map((r) => r.machine_code));
+  // dòng KHSX tự điền mà tổ trưởng chưa chạm → hệ thống còn được sửa/gỡ
+  const tuDien = new Map(
+    (existing ?? [])
+      .filter((r) => !r.created_by && (
+        (r.created_by_name === KHSX_AUTO && !r.dismissed) || r.created_by_name === KHSX_AUTO_OFF))
+      .map((r) => [r.machine_code as string, r]),
+  );
 
   const { data: eqs } = await supabaseAdmin
     .from('equipments')
@@ -251,13 +275,24 @@ export async function PUT(req: Request) {
   const eqMap = new Map((eqs ?? []).map((e) => [e.code, e.department]));
 
   const rows = [];
+  const sua: Array<{ machine: string; code: string; text: string | null; ten: string; bo: boolean }> = [];
+  const trongItems = new Set<string>();
   for (const it of items) {
     const machine = (it.machine_code || '').trim();
     const code = String(it.reason_code || '').toUpperCase();
-    if (!machine || taken.has(machine) || !eqMap.has(machine)) continue;
+    if (!machine || !eqMap.has(machine)) continue;
     if (!REASONS.includes(code as (typeof REASONS)[number])) continue;
     const text = (it.reason_text || '').trim();
     if (code === 'ETC' && !text) continue;
+    trongItems.add(machine);
+    if (taken.has(machine)) {
+      const cu = sync && scope.has(machine) ? tuDien.get(machine) : undefined;
+      if (cu && (cu.dismissed || cu.reason_code !== code || (cu.reason_text || '') !== text)) {
+        sua.push({ machine, code, text: text || null, ten: cu.created_by_name as string, bo: !!cu.dismissed });
+      }
+      continue;
+    }
+    taken.add(machine);
     rows.push({
       stop_date: date,
       machine_code: machine,
@@ -265,7 +300,7 @@ export async function PUT(req: Request) {
       reason_code: code,
       reason_text: text || null,
       created_by: null,
-      created_by_name: 'KHSX tự động',
+      created_by_name: KHSX_AUTO,
       dismissed: false,
     });
   }
@@ -273,5 +308,38 @@ export async function PUT(req: Request) {
     const { error } = await supabaseAdmin.from('machine_stop_reasons').insert(rows);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   }
-  return NextResponse.json({ ok: true, inserted: rows.length, skipped: items.length - rows.length });
+  // Lệnh ghi kèm ĐÚNG trạng thái lúc đọc (created_by null + tên + dismissed): tổ trưởng vừa sửa/bỏ
+  // giữa lúc đọc và lúc ghi → lệnh không khớp dòng nào → không đè
+  const now = new Date().toISOString();
+  for (const s of sua) {
+    const { error } = await supabaseAdmin
+      .from('machine_stop_reasons')
+      .update({ reason_code: s.code, reason_text: s.text, created_by_name: KHSX_AUTO, dismissed: false, updated_at: now })
+      .eq('stop_date', date)
+      .eq('machine_code', s.machine)
+      .is('created_by', null)
+      .eq('created_by_name', s.ten)
+      .eq('dismissed', s.bo);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+  let go = 0;
+  if (sync) {
+    for (const [machine, cu] of tuDien) {
+      if (cu.dismissed || !scope.has(machine) || trongItems.has(machine)) continue;
+      const { error } = await supabaseAdmin
+        .from('machine_stop_reasons')
+        .update({ dismissed: true, created_by_name: KHSX_AUTO_OFF, updated_at: now })
+        .eq('stop_date', date)
+        .eq('machine_code', machine)
+        .is('created_by', null)
+        .eq('created_by_name', KHSX_AUTO)
+        .eq('dismissed', false);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      go++;
+    }
+  }
+  return NextResponse.json({
+    ok: true, inserted: rows.length, updated: sua.length, dismissed: go,
+    skipped: items.length - rows.length - sua.length,
+  });
 }

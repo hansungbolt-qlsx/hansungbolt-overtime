@@ -54,6 +54,7 @@ class Q {
   gte(c, v) { this.loc.push((r) => r[c] !== null && r[c] >= v); return this; }
   lt(c, v) { this.loc.push((r) => r[c] !== null && r[c] < v); return this; }
   eq(c, v) { this.loc.push((r) => r[c] === v); return this; }
+  is(c, v) { this.loc.push((r) => (v === null ? r[c] === null || r[c] === undefined : r[c] === v)); return this; }
   neq(c, v) { this.loc.push((r) => r[c] !== v); return this; }
   in(c, arr) { const s = new Set(arr); this.loc.push((r) => s.has(r[c])); return this; }
   order(c) { this.order_ = c; return this; }
