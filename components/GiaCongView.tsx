@@ -85,6 +85,7 @@ export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: strin
   const nccMacDinh = (cd === '70' ? nccCuaCd.find((n) => n.ma === 'VIK')?.ma : undefined) ?? nccCuaCd[0]?.ma ?? '';
   const nccChon = nccCuaCd.some((n) => n.ma === ncc) ? ncc : nccMacDinh;
   const [moDs, setMoDs] = useState(false);   // "Phiếu đã lập" thu gọn, bấm mới xổ
+  const [moThung, setMoThung] = useState(false);   // "Hàng nhiệt (70) về – chờ xuất" thu gọn, bấm mới xổ
 
   const canhBao = lines.length ? `Phiếu ${loai === 'dat' ? 'đặt' : 'nhập'} gia công còn ${lines.length} dòng chưa Lưu / Gửi` : '';
   useEffect(() => { onChuaLuu?.(canhBao); return () => onChuaLuu?.(''); }, [canhBao, onChuaLuu]);
@@ -236,9 +237,14 @@ export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: strin
 
         {loai === 'dat' && thungXuat.length > 0 && (
           <div className="rounded-lg border border-sky-200 bg-sky-50 p-2 space-y-2">
-            <div className="text-sm font-semibold text-sky-900">
-              📦 Thùng 70 đã về — chờ xuất {cd} · {thungXuat.length} thùng · {fmt(thungXuat.reduce((a, t) => a + t.kg, 0))} kg
-            </div>
+            {/* Thu gọn mặc định, bấm mới xổ danh sách thùng (anh Hữu 14/12/2026) */}
+            <button type="button" onClick={() => setMoThung((v) => !v)} className="flex w-full items-center gap-2 text-left text-sm font-semibold text-sky-900">
+              <span>📦 Hàng nhiệt (70) về – Chờ xuất {(GC_CONG_DOAN[cd].split(' · ')[1] || '').toLowerCase()} ({cd}) · {thungXuat.length} thùng · {fmt(thungXuat.reduce((a, t) => a + t.kg, 0))} kg
+                {lines.some((l) => l.thung) && <span className="ml-1 rounded-full bg-brand-navy px-2 text-xs text-white">đã chọn {lines.filter((l) => l.thung).length}</span>}
+              </span>
+              <span className="ml-auto text-sky-700">{moThung ? '▲' : '▼'}</span>
+            </button>
+            {moThung && (<>
             <div className="flex flex-wrap gap-2">
               {goiYChon.length > 0 && (
                 <button type="button" onClick={() => chonDs(goiYChon, true)}
@@ -288,6 +294,7 @@ export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: strin
               );
             })}
             <div className="text-xs text-slate-500">Thùng hàng khác (R/L, S/R…) → quét phiếu di chuyển như bình thường, vào chung phiếu này.</div>
+            </>)}
           </div>
         )}
 
