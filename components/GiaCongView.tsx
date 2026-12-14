@@ -15,13 +15,19 @@ import {
 
 const fmt = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 0 });
 const ngayGio = (s: string | null) => (s ? new Date(s).toLocaleString('vi-VN', { hour12: false }) : '');
+// "08:55 14/12" — giờ Việt Nam cố định (máy chủ Vercel chạy UTC)
+const gioNgan = (s: string) => {
+  const d = new Date(s);
+  const p = (t: Intl.DateTimeFormatOptions) => d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false, ...t });
+  return `${p({ hour: '2-digit', minute: '2-digit' })} ${p({ day: '2-digit', month: '2-digit' })}`;
+};
 
 export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: string) => void }) {
   const [loai, setLoai] = useState<GcLoai>('dat');
   const [guong, setGuong] = useState<GcGuong | null>(null);
   const [slips, setSlips] = useState<GcSlip[]>([]);
   const [giuCho, setGiuCho] = useState<Record<string, string>>({});
-  const [cd, setCd] = useState<GcCongDoan>('80');
+  const [cd, setCd] = useState<GcCongDoan>('70');   // mặc định 70 · Vĩ Kiệt (anh Hữu 14/12/2026)
   const [ncc, setNcc] = useState('');
   const [lines, setLines] = useState<GcLine[]>([]);
   const [note, setNote] = useState('');
@@ -75,8 +81,10 @@ export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: strin
   }, [loai]);
 
   const nccCuaCd = useMemo(() => (guong?.ncc || []).filter((n) => n.cong_doan === cd), [guong, cd]);
-  // NCC đang chọn không thuộc công đoạn này (vừa đổi công đoạn) → lấy NCC đầu danh sách
-  const nccChon = nccCuaCd.some((n) => n.ma === ncc) ? ncc : (nccCuaCd[0]?.ma ?? '');
+  // NCC đang chọn không thuộc công đoạn này (vừa đổi công đoạn) → CĐ 70 mặc định VIK (Vĩ Kiệt), còn lại NCC đầu danh sách
+  const nccMacDinh = (cd === '70' ? nccCuaCd.find((n) => n.ma === 'VIK')?.ma : undefined) ?? nccCuaCd[0]?.ma ?? '';
+  const nccChon = nccCuaCd.some((n) => n.ma === ncc) ? ncc : nccMacDinh;
+  const [moDs, setMoDs] = useState(false);   // "Phiếu đã lập" thu gọn, bấm mới xổ
 
   const canhBao = lines.length ? `Phiếu ${loai === 'dat' ? 'đặt' : 'nhập'} gia công còn ${lines.length} dòng chưa Lưu / Gửi` : '';
   useEffect(() => { onChuaLuu?.(canhBao); return () => onChuaLuu?.(''); }, [canhBao, onChuaLuu]);
@@ -98,7 +106,7 @@ export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: strin
         setMsg({ ok: false, text: `Chỉ thị ${hienSaeji(sj)} không có trong danh sách chờ đặt công đoạn ${cd} (đã hoàn thành / sai công đoạn)` });
         return;
       }
-      if (g.vao <= 0) setMsg({ ok: false, text: `Chỉ thị ${hienSaeji(sj)} chưa có lượng vào công đoạn — vẫn lưu được, nhưng app chính chỉ đẩy ERP sau khi nhập khống 1 EA` });
+      if (g.vao <= 0) setMsg({ ok: false, text: `Chỉ thị ${hienSaeji(sj)} chưa có lượng vào công đoạn — vẫn lưu được; khi đẩy ERP app chính tự nhập 1 EA công đoạn trước (không cần nhập khống trên form)` });
       setLines((ls) => [...ls, { saeji_no: sj, ma_hang: g.ma_hang, ten_hang: g.ten_hang, kg: 0 }]);
     } else {
       setChonThung(sj);
@@ -195,13 +203,15 @@ export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: strin
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="text-base font-bold text-brand-navy">{GC_LOAI[loai]}{uid ? ` · ${uid}` : ''}</div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="truncate text-sm font-bold text-brand-navy">{GC_LOAI[loai]}{uid ? ` · ${uid}` : ''}</div>
+            {guong?.at && <div className="text-xs text-slate-500">Số ERP lúc {gioNgan(guong.at)} · tự cập nhật</div>}
+          </div>
           <button type="button" disabled={dongBo} onClick={dongBoErp}
-            className="shrink-0 rounded-lg border border-brand-teal text-brand-teal px-3 py-1.5 text-sm font-semibold disabled:opacity-50">
-            {dongBo ? '⏳ Đang đồng bộ…' : '🔄 Đồng bộ ERP'}</button>
+            className="shrink-0 rounded-lg border border-brand-teal text-brand-teal px-2.5 py-1 text-xs font-semibold disabled:opacity-50">
+            {dongBo ? '⏳ Đang lấy…' : '🔄 Đồng bộ ERP'}</button>
         </div>
-        {guong?.at && <div className="text-xs text-slate-500">Danh sách đổi lần cuối lúc {ngayGio(guong.at)} (tự kiểm ERP mỗi phút)</div>}
         <div className="grid grid-cols-2 gap-2">
           <label className="text-sm font-semibold text-slate-600">Công đoạn
             <select className={o} value={cd} disabled={lines.length > 0}
@@ -354,10 +364,19 @@ export default function GiaCongView({ onChuaLuu }: { onChuaLuu?: (canhBao: strin
         {!guong?.cho_dat?.length && <div className="text-sm text-amber-700">{guong?.at ? '' : 'Chưa có danh sách chỉ thị (máy chủ chưa đẩy) — thử lại sau ít phút.'}</div>}
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-3">
-        <div className="text-base font-bold text-brand-navy mb-2">Phiếu đã lập (30 ngày)</div>
-        {!slips.length && <div className="text-sm text-slate-500">Chưa có phiếu.</div>}
-        {slips.map((s) => (
+      <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+        <button type="button" onClick={() => setMoDs((v) => !v)} className="flex w-full items-center gap-2 text-left text-sm">
+          <b className="text-brand-navy">Phiếu đã lập (30 ngày) · {slips.length}</b>
+          {slips.some((s) => s.status === 'rejected') && (
+            <span className="rounded-full bg-red-100 px-2 text-xs font-semibold text-red-700">
+              {slips.filter((s) => s.status === 'rejected').length} bị trả lại</span>)}
+          {slips.some((s) => s.status === 'draft') && (
+            <span className="rounded-full bg-amber-100 px-2 text-xs font-semibold text-amber-800">
+              {slips.filter((s) => s.status === 'draft').length} nháp</span>)}
+          <span className="ml-auto text-slate-400">{moDs ? '▲' : '▼'}</span>
+        </button>
+        {moDs && !slips.length && <div className="pt-2 text-sm text-slate-500">Chưa có phiếu.</div>}
+        {moDs && slips.map((s) => (
           <div key={s.uid} className="border-t border-slate-100 py-2 text-sm">
             <div className="flex justify-between items-center gap-2">
               <button type="button" className="text-left" onClick={() => moPhieu(s)}>
