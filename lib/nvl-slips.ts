@@ -272,6 +272,26 @@ export function lot98Key(raw: string): string | null {
   return m ? m[1] + m[2] : null;
 }
 
+/**
+ * Ô SỐ LƯỢNG phụ liệu: hiện dấu PHẨY phân tách hàng nghìn khi gõ — "200,000" (anh Hữu 23/12/2026).
+ * Phẩy CHỈ là phân tách nghìn (gõ phẩy tay cũng bị bỏ), số lẻ dùng dấu CHẤM.
+ * ⚠ Trước 23/12 phẩy = dấu thập phân ("1,5" = 1.5). Đổi được vì đo 23/12: 518 dòng xuất/nhập PL
+ * thật, 0 dòng số lẻ (EA + LIT đều nguyên).
+ */
+export function nhapSoNghin(raw: string): string {
+  const s = (raw || '').replace(/[^\d.]/g, '');
+  const i = s.indexOf('.');
+  const nguyen = (i < 0 ? s : s.slice(0, i)).replace(/^0+(?=\d)/, '');
+  const le = i < 0 ? '' : '.' + s.slice(i + 1).replace(/\./g, '');
+  return nguyen.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + le;
+}
+
+/** "200,000" → 200000 · "1.5" → 1.5 · "" → NaN (đi kèm nhapSoNghin). */
+export function docSoNghin(s: string): number {
+  const t = (s || '').replace(/,/g, '').trim();
+  return t === '' ? NaN : Number(t);
+}
+
 /** '2612210102','HTP' → '20261221-0102-HTP' — đúng chữ in trên tem, lưu làm LOT đại diện. */
 export function lot98Label(key: string, ncc: string): string {
   return `20${key.slice(0, 6)}-${key.slice(6)}${ncc ? `-${ncc}` : ''}`;

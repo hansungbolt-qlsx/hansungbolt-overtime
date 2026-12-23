@@ -17,7 +17,7 @@ import DateButton from './DateButton';
 import {
   BRANCH_LABEL, DEPARTMENTS, KIND_LABEL, RETURN_REASONS, RETURN_REASON_DEFAULT,
   RETURN_REASON_OTHER, canhBaoChuaLuu, chanNeuChuaLuu, defaultDepartment,
-  demDongChuaLuu, lot98Key, lot98Label, matchAux, matchNvl, supShort,
+  demDongChuaLuu, docSoNghin, lot98Key, lot98Label, matchAux, nhapSoNghin, matchNvl, supShort,
   type Branch, type Department, type Kind, type SlipLine,
   type StockAux, type StockCoil,
 } from '@/lib/nvl-slips';
@@ -908,7 +908,7 @@ export default function WarehouseSlipView(
       setLines((p) => [...p, ...news]);
     } else {
       if (!pickedAux) { setErr('Chưa chọn mã phụ liệu'); return; }
-      const qty = Number(String(auxQty).replace(',', '.'));
+      const qty = docSoNghin(auxQty);   // "200,000" → 200000 (phẩy = nghìn, 23/12)
       if (!(qty > 0)) { setErr('Số lượng phải lớn hơn 0'); return; }
       if (!isReturn) {
         if (pickedAux.stock <= 0) {
@@ -1821,7 +1821,7 @@ export default function WarehouseSlipView(
             <input
               inputMode="decimal"
               value={auxQty}
-              onChange={(e) => setAuxQty(e.target.value)}
+              onChange={(e) => setAuxQty(nhapSoNghin(e.target.value))}
               className="w-full px-3 py-2.5 border border-gray-300 rounded-md"
             />
             {!isReturn && pickedAux.stock <= 0 && (
