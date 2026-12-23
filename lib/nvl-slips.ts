@@ -253,7 +253,29 @@ export type StockAux = {
   spec: string;
   unit: string;
   stock: number;
+  // LOT CĐ98 (washer NCC giao) — [mã vạch 10 số, NCC, SL của LOT], mới nhất trước. Có từ
+  // STOCK_PAYLOAD_V=7 (23/12/2026); mã không có LOT thì KHÔNG có field. Xem lot98Key().
+  lots?: Array<[string, string, number]>;
 };
+
+/**
+ * Chuỗi quét trên tem phiếu di chuyển CĐ98 → khoá LOT 10 số (YYMMDD + JunpNo 4 số).
+ *
+ * Đo THẬT 23/12/2026 (tem 074220-1500-2F): mã vạch Code39 = `2612210102`; chữ in phía trên
+ * `20261221-0102-HTP` KHÔNG nằm trong mã vạch. Nhận thêm dạng chữ in đó cho chắc.
+ * Không đúng dạng → null (KHÔNG đoán).
+ */
+export function lot98Key(raw: string): string | null {
+  const s = (raw || '').trim().toUpperCase();
+  if (/^\d{10}$/.test(s)) return s;
+  const m = /^20(\d{6})-?(\d{4})(-[A-Z0-9]+)?$/.exec(s);
+  return m ? m[1] + m[2] : null;
+}
+
+/** '2612210102','HTP' → '20261221-0102-HTP' — đúng chữ in trên tem, lưu làm LOT đại diện. */
+export function lot98Label(key: string, ncc: string): string {
+  return `20${key.slice(0, 6)}-${key.slice(6)}${ncc ? `-${ncc}` : ''}`;
+}
 
 export type SlipLine = {
   id?: string;

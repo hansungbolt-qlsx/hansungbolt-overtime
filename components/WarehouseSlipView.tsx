@@ -17,7 +17,7 @@ import DateButton from './DateButton';
 import {
   BRANCH_LABEL, DEPARTMENTS, KIND_LABEL, RETURN_REASONS, RETURN_REASON_DEFAULT,
   RETURN_REASON_OTHER, canhBaoChuaLuu, chanNeuChuaLuu, defaultDepartment,
-  demDongChuaLuu, matchAux, matchNvl, supShort,
+  demDongChuaLuu, lot98Key, lot98Label, matchAux, matchNvl, supShort,
   type Branch, type Department, type Kind, type SlipLine,
   type StockAux, type StockCoil,
 } from '@/lib/nvl-slips';
@@ -251,6 +251,10 @@ export default function WarehouseSlipView(
   const [scan, setScan] = useState<{
     raw: string; format: string; exact: number; fuzzy: string[]; nFuzzy: number;
   } | null>(null);
+  // XUẤT PHỤ LIỆU quét tem LOT CĐ98 (anh Hữu 23/12/2026): quét chỉ để RA MÃ, số lượng gõ tay
+  // (nhiều LOT cùng mã → quét 1 tem đại diện, gõ tổng). `auxLot` = LOT đại diện lưu lên dòng.
+  const [auxLot, setAuxLot] = useState<{ code: string; label: string; qty: number } | null>(null);
+  const [auxScan, setAuxScan] = useState<{ raw: string; format: string; ok: boolean; text: string } | null>(null);
 
   const isNvl = branch === 'nvl';
   const isReturn = kind === 'return';
@@ -261,6 +265,8 @@ export default function WarehouseSlipView(
     setQ(''); setPickedCode(''); setLineNote(''); setAuxQty(''); setTicked({});
     setTickOrder([]);
     setScan(null);
+    setAuxLot(null);
+    setAuxScan(null);
   }, []);
 
   /**
@@ -700,6 +706,9 @@ export default function WarehouseSlipView(
     setTickOrder([]);
     setAuxQty('');
     setDept(defaultDepartment(branch, code, name));
+    // Chọn tay mã khác ⇒ bỏ LOT đã quét (quét gọi pick() TRƯỚC rồi mới đặt lại LOT, nên không mất)
+    setAuxLot(null);
+    setAuxScan(null);
   }
 
   // Quét tem → tìm cuộn theo Lot No (hoặc số cuộn) rồi tự tick.
@@ -761,6 +770,64 @@ export default function WarehouseSlipView(
       }
     },
     [coils, usedCoilIds, branch],
+  );
+
+  // Khoá LOT 10 số → mã phụ liệu (gói tồn aux từ STOCK_PAYLOAD_V=7). Mảng để soi trùng.
+  const lot98Index = useMemo(() => {
+    const ix = new Map<string, Array<{ m: StockAux; ncc: string; qty: number }>>();
+    for (const m of auxMats) {
+      for (const [k, ncc, qty] of m.lots ?? []) {
+        const a = ix.get(k);
+        if (a) a.push({ m, ncc, qty }); else ix.set(k, [{ m, ncc, qty }]);
+      }
+    }
+    return ix;
+  }, [auxMats]);
+
+  // XUẤT PHỤ LIỆU: quét tem LOT CĐ98 → CHỌN MÃ (anh Hữu 23/12/2026). KHÔNG điền số lượng.
+  // Luật giữ chặt: chỉ khớp ĐÚNG 1 mã mới chọn; không khớp / khớp >1 mã → không chọn gì, báo rõ.
+  // Hết tồn / vượt tồn vẫn do các cửa chặn sẵn có lo (addLines), quét không lách được.
+  const onScanAux = useCallback(
+    (text: string, format?: string) => {
+      const raw = text.trim();
+      const key = lot98Key(raw);
+      const hits = key ? lot98Index.get(key) ?? [] : [];
+      setErr(''); setMsg('');
+      if (hits.length === 1) {
+        const { m, ncc, qty } = hits[0];
+        const label = lot98Label(key as string, ncc);
+        pick(m.code, m.name);
+        setAuxLot({ code: m.code, label, qty });
+        setAuxScan({
+          raw, format: format || '?', ok: true,
+          text: `LOT ${label} → ${m.code}` + (m.stock > 0 ? '' : ' — HẾT TỒN KHO, không xuất được'),
+        });
+        return;
+      }
+      if (hits.length > 1) {
+        // Không thể xảy ra (ERP: Junpil+JunpNo duy nhất) — phòng hờ, KHÔNG đoán.
+        setAuxScan({
+          raw, format: format || '?', ok: false,
+          text: `LOT này khớp ${hits.length} mã (${hits.map((h) => h.m.code).join(', ')}) — chọn mã bằng tay`,
+        });
+        return;
+      }
+      // Quét trúng mã vạch MÃ HÀNG (nếu tem có) — khớp đúng mã thì chọn, không có LOT đại diện.
+      const byCode = auxMats.find((m) => m.code.toUpperCase() === raw.toUpperCase());
+      if (byCode) {
+        pick(byCode.code, byCode.name);
+        setAuxScan({ raw, format: format || '?', ok: true, text: `Mã hàng ${byCode.code} (không có LOT)` });
+        return;
+      }
+      setAuxScan({
+        raw, format: format || '?', ok: false,
+        text: key
+          ? 'Không tìm thấy LOT này trong danh sách LOT phụ liệu (CĐ98, 2 năm gần nhất) — chọn mã bằng tay'
+          : 'Không phải mã vạch LOT phụ liệu (CĐ98) — chọn mã bằng tay',
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lot98Index, auxMats, branch],
   );
 
   // ---- Thêm dòng --------------------------------------------------------
@@ -887,7 +954,10 @@ export default function WarehouseSlipView(
         department: dept,
         material_code: pickedAux.code, material_name: pickedAux.name,
         material_spec: [pickedAux.material, pickedAux.spec].filter(Boolean).join(' · '),
-        coil_id: null, coil_no: null, lot_no: null,
+        coil_id: null, coil_no: null,
+        // LOT đại diện đã quét (anh Hữu 23/12/2026) — chỉ khi quét đúng mã đang chọn. Phụ liệu
+        // KHÔNG có cuộn ⇒ cửa chặn chéo nhánh app chính (soi coil_id/coil_no) không bị đụng.
+        lot_no: !isReturn && auxLot && auxLot.code === pickedAux.code ? auxLot.label : null,
         qty, unit: pickedAux.unit, note: lineNote || null, reason,
       }]);
     }
@@ -1180,6 +1250,7 @@ export default function WarehouseSlipView(
                           <span className="font-mono font-semibold">{l.material_code}</span>
                           <span className="text-brand-navy-soft"> · {l.department}</span>
                           <span className="block text-xs text-brand-navy-soft truncate">
+                            {l.lot_no && <span className="font-mono">LOT {l.lot_no} · </span>}
                             {l.material_name}
                             {l.material_spec ? ` · ${l.material_spec}` : ''}
                           </span>
@@ -1353,12 +1424,40 @@ export default function WarehouseSlipView(
           <div className="flex gap-2">
             <input
               value={q}
-              onChange={(e) => { setQ(e.target.value); setPickedCode(''); }}
+              onChange={(e) => { setQ(e.target.value); setPickedCode(''); setAuxLot(null); setAuxScan(null); }}
               placeholder={isNvl ? 'Gõ mã / tên / size…' : 'Gõ mã / tên / quy cách…'}
               className="flex-1 min-w-0 px-3 py-2.5 border border-gray-300 rounded-md text-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-teal"
             />
             {isNvl && <BarcodeScanButton onScan={onScan} />}
+            {/* Xuất phụ liệu: quét tem LOT CĐ98 ra mã (23/12/2026). Trả kho PL chưa làm (ngoài phạm vi). */}
+            {!isNvl && !isReturn && <BarcodeScanButton onScan={onScanAux} />}
           </div>
+
+          {!isNvl && auxScan && (
+            <div
+              className={`mt-2 rounded-lg border p-2.5 text-sm ${
+                auxScan.ok
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  : 'bg-amber-50 border-amber-300 text-amber-900'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span>{auxScan.ok ? '✅' : '❌'} {auxScan.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setAuxScan(null)}
+                  className="text-xs font-semibold opacity-70 shrink-0"
+                >
+                  Ẩn
+                </button>
+              </div>
+              {!auxScan.ok && (
+                <div className="mt-1 text-xs">
+                  Chuỗi quét: <span className="font-mono break-all">{auxScan.raw || '(rỗng)'}</span> · {auxScan.format}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Chẩn đoán quét tem — hiện chuỗi THÔ để biết mã vạch từng NCC chứa gì */}
           {isNvl && scan && (
@@ -1708,6 +1807,16 @@ export default function WarehouseSlipView(
                 </span>
               )}
             </label>
+            {/* LOT đại diện vừa quét (23/12/2026) — số lượng KHÔNG tự điền: gõ TỔNG cần xuất,
+                gộp được nhiều thùng/LOT cùng mã (anh Hữu). */}
+            {!isReturn && auxLot && auxLot.code === pickedAux.code && (
+              <p className="mb-1 text-sm text-brand-navy">
+                📦 LOT đại diện <span className="font-mono font-semibold">{auxLot.label}</span>
+                <span className="text-brand-navy-soft"> · LOT nhập {fmtQty(auxLot.qty)} {pickedAux.unit}</span>
+                <br />
+                <span className="text-brand-navy-soft">Gõ TỔNG số lượng xuất (gộp các thùng/LOT cùng mã)</span>
+              </p>
+            )}
             <input
               inputMode="decimal"
               value={auxQty}
@@ -1861,6 +1970,7 @@ export default function WarehouseSlipView(
                             )}
                           </div>
                           <div className="text-xs text-brand-navy-soft truncate">
+                            {l.lot_no && <span className="font-mono">LOT {l.lot_no} · </span>}
                             {l.material_name}
                             {l.material_spec && ` · ${l.material_spec}`}
                             {l.note && ` · ${l.note}`}
