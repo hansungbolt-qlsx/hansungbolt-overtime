@@ -53,7 +53,7 @@ export async function PUT(req: Request) {
     const { data: cu } = await supabaseAdmin.from('st_kk_lines').select('id').eq('kk_id', id).limit(1);
     if (cu?.length) return NextResponse.json({ error: `Version id ${id} đã có dòng quét` }, { status: 409 });
     const up = await supabaseAdmin.storage.from(ST_KK_BUCKET).upload(
-      ST_KK_PATH, Buffer.from(JSON.stringify({ kk_id: id, items: b.items, lots: b.lots }), 'utf8'), { contentType: 'application/json', upsert: true });
+      ST_KK_PATH, Buffer.from(JSON.stringify({ kk_id: id, items: b.items, lots: b.lots }), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
     if (up.error) return NextResponse.json({ error: up.error.message }, { status: 500 });
     const { error: e } = await supabaseAdmin.from('st_kk')
       .upsert({ id, so_ver: b.so_ver, ngay: b.ngay, status: 'mo', sent_at: null, sent_by_name: null, updated_at: now }, { onConflict: 'id' });
