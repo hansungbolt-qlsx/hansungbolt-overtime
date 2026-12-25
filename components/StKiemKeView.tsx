@@ -1,6 +1,6 @@
 'use client';
 
-// KIỂM KÊ HÀNG CHỜ SORTING (anh Hữu chốt 25/12/2026) — đi từng thùng, quét tem, sửa kg nếu lựa dở, Lưu.
+// KIỂM KÊ HÀNG CHỜ SORTING + PACKING (anh Hữu chốt 25/12/2026) — đi từng thùng, quét tem, sửa kg nếu lựa dở, Lưu.
 // Version do app chính mở / chốt; ở đây chỉ quét. 1 LOT tách 2 thùng (hư máy giữa chừng) → quét lại, chọn "Thùng khác".
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
@@ -13,7 +13,10 @@ const TRONG: Nhap = { editId: null, lotText: '', matTem: false, item: '', kg: ''
 const kgHien = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
 const so = (s: string) => Number(s.trim().replace(',', '.'));
 
-export default function StKiemKeView() {
+const BEN = { st: { ten: 'Sorting', api: '/api/st-kk' }, pk: { ten: 'Packing', api: '/api/pk-kk' } } as const;
+
+export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN }) {
+  const { ten, api } = BEN[ben];
   const [kk, setKk] = useState<StKk | null | undefined>(undefined);      // undefined = đang tải
   const [lines, setLines] = useState<StLine[]>([]);
   const [cat, setCat] = useState<{ kkId: number; lots: Map<string, StLot>; codes: string[] } | null>(null);
@@ -26,25 +29,25 @@ export default function StKiemKeView() {
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch('/api/st-kk', { cache: 'no-store' });
+      const r = await fetch(api, { cache: 'no-store' });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
       setKk(j.kk); setLines((j.lines ?? []).map((l: StLine) => ({ ...l, kg: Number(l.kg) })));
     } catch (e) { setKk((k) => k ?? null); setErr((e as Error).message || 'Không tải được, thử lại'); }
-  }, []);
+  }, [api]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); }, [load]);
 
   const kkId = kk?.id;
   const taiDs = useCallback(async () => {
     try {
-      const r = await fetch('/api/st-kk/catalog', { cache: 'no-store' });
+      const r = await fetch(`${api}/catalog`, { cache: 'no-store' });
       if (!r.ok) throw new Error();
       const d = decodeStLots(await r.json());
       if (d.kkId !== kkId) throw new Error();
       setCat(d); setErr('');
     } catch { setErr('Chưa tải được danh sách LOT'); }
-  }, [kkId]);
+  }, [kkId, api]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (kkId) void taiDs(); }, [kkId, taiDs]);
 
@@ -86,8 +89,8 @@ export default function StKiemKeView() {
     if (lot && lot.kg > 0 && tong > lot.kg + 0.001 && !confirm(`Tổng ${kgHien(tong)} Kg lớn hơn kg của LOT (${kgHien(lot.kg)} Kg). Vẫn lưu?`)) return;
     const line = { lot_no: n.matTem ? null : key, item_code: n.matTem ? n.item : lot?.item ?? (n.item || null), kg, khu_vuc: khu, note: n.note };
     void lam(async () => {
-      if (n.editId) await goi(`/api/st-kk/lines/${n.editId}`, 'PATCH', { line });
-      else await goi('/api/st-kk/lines', 'POST', { kk_id: kk.id, line, them_thung: n.themThung });
+      if (n.editId) await goi(`${api}/lines/${n.editId}`, 'PATCH', { line });
+      else await goi(`${api}/lines`, 'POST', { kk_id: kk.id, line, them_thung: n.themThung });
       setN(TRONG);
       return `✓ ${n.editId ? 'Đã sửa' : 'Đã lưu'} ${n.matTem ? n.item.toUpperCase() : lotHien(key)} · ${kgHien(kg)} Kg`;
     });
@@ -100,7 +103,7 @@ export default function StKiemKeView() {
   }
   function xoa(l: StLine) {
     if (!confirm(`Xoá dòng ${lotHien(l.lot_no)} · ${l.item_code ?? ''} · ${kgHien(l.kg)} Kg?`)) return;
-    void lam(async () => { await goi(`/api/st-kk/lines/${l.id}`, 'DELETE'); if (n.editId === l.id) setN(TRONG); return 'Đã xoá dòng'; });
+    void lam(async () => { await goi(`${api}/lines/${l.id}`, 'DELETE'); if (n.editId === l.id) setN(TRONG); return 'Đã xoá dòng'; });
   }
 
   const daQuet = useMemo(() => new Set(lines.map((l) => l.lot_no).filter(Boolean)), [lines]);
@@ -109,7 +112,7 @@ export default function StKiemKeView() {
 
   function gui() {
     if (!kk || !confirm(`Gửi kiểm kê Ver ${kk.so_ver}: ${lines.length} thùng?${chua.length ? `\n\nCòn ${chua.length} LOT trong danh sách chờ CHƯA quét. App chính sẽ đề xuất xoá các LOT này.` : ''}`)) return;
-    void lam(async () => { const j = await goi('/api/st-kk', 'POST', { kk_id: kk.id }); return `✓ Đã gửi ${j.n} thùng sang app chính`; });
+    void lam(async () => { const j = await goi(api, 'POST', { kk_id: kk.id }); return `✓ Đã gửi ${j.n} thùng sang app chính`; });
   }
 
   const inp = 'w-full h-12 px-3 border border-gray-300 rounded-md text-base text-brand-navy bg-white focus:outline-none focus:ring-2 focus:ring-brand-teal';
@@ -133,7 +136,7 @@ export default function StKiemKeView() {
     <div className="space-y-3">
       <div className={`${the} p-3 space-y-3`}>
         <div className="flex items-center justify-between gap-2">
-          <div className="text-sm font-bold text-brand-navy">Kiểm kê hàng chờ Sorting</div>
+          <div className="text-sm font-bold text-brand-navy">Kiểm kê hàng chờ {ten}</div>
           <div className="text-sm font-bold text-white bg-brand-navy rounded-md px-2 py-1 whitespace-nowrap">Ver {kk.so_ver} · {kk.ngay.split('-').reverse().join('/')}</div>
         </div>
         <div className={`text-xs border rounded-md px-3 py-2 ${kk.sent_at ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
@@ -164,7 +167,7 @@ export default function StKiemKeView() {
           <div className={`text-sm rounded-md border px-3 py-2 ${lot.cho ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
             <div className="font-bold">{lotHien(key)} · {lot.item}</div>
             <div className="text-xs">{lot.name} · {kgHien(lot.kg)} Kg</div>
-            <div className="text-xs font-semibold mt-0.5">{lot.cho ? '✓ Có trong danh sách chờ' : '⚠ Không có trong danh sách chờ, vẫn lưu để bổ sung'}</div>
+            <div className="text-xs font-semibold mt-0.5">{lot.cho ? '✓ Có trong danh sách chờ' : lot.ben_st ? '⚠ App đang để ở hàng chờ Sorting, vẫn lưu để chuyển sang Packing' : '⚠ Không có trong danh sách chờ, vẫn lưu để bổ sung'}</div>
           </div>
         ) : (
           <div className="space-y-2">

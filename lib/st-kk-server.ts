@@ -1,21 +1,30 @@
-// Hàm phía server dùng chung cho /api/st-kk/* (kiểm kê hàng chờ Sorting, 25/12/2026).
+// Kiểm kê hàng chờ Sorting + Packing (25/12/2026): cùng 1 cách làm, mỗi bên 2 bảng + 1 tệp riêng.
+// /api/st-kk/* và /api/pk-kk/* chỉ gọi các hàm ở đây với KK_SORTING / KK_PACKING.
+import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import type { StKk } from '@/lib/st-kk';
+import { getSession } from '@/lib/auth-server';
+import { ST_KK_BUCKET, canKiemKeSt, cleanStLine, type StKk, type StLineIn } from '@/lib/st-kk';
 
-export const KK_COLS = 'id, so_ver, ngay, status, sent_at, sent_by_name';
-export const LINE_COLS = 'id, lot_no, item_code, kg, thung, khu_vuc, note, created_by_name, created_at';
-export const DA_DONG = 'Version kiểm kê này đã đóng ở app chính';
+export type BoKk = { kk: 'st_kk' | 'pk_kk'; lines: 'st_kk_lines' | 'pk_kk_lines'; tep: string };
+export const KK_SORTING: BoKk = { kk: 'st_kk', lines: 'st_kk_lines', tep: 'st-kk.json' };
+export const KK_PACKING: BoKk = { kk: 'pk_kk', lines: 'pk_kk_lines', tep: 'pk-kk.json' };
 
-export async function kkDangMo(): Promise<{ kk: StKk | null; error?: string }> {
-  const { data, error } = await supabaseAdmin.from('st_kk').select(KK_COLS).eq('status', 'mo').maybeSingle();
+const KK_COLS = 'id, so_ver, ngay, status, sent_at, sent_by_name';
+const LINE_COLS = 'id, lot_no, item_code, kg, thung, khu_vuc, note, created_by_name, created_at';
+const DA_DONG = 'Version kiểm kê này đã đóng ở app chính';
+const loi = (error: string | undefined, status: number) => NextResponse.json({ error }, { status });
+const camVao = () => loi('Không có quyền', 403);
+
+async function kkDangMo(b: BoKk): Promise<{ kk: StKk | null; error?: string }> {
+  const { data, error } = await supabaseAdmin.from(b.kk).select(KK_COLS).eq('status', 'mo').maybeSingle();
   return error ? { kk: null, error: error.message } : { kk: (data as StKk | null) ?? null };
 }
 
 /** Mọi dòng của 1 version (đọc từng trang 1.000 dòng — giới hạn của Supabase). */
-export async function dongCua(kkId: number): Promise<{ lines: unknown[]; error?: string }> {
+async function dongCua(b: BoKk, kkId: number): Promise<{ lines: unknown[]; error?: string }> {
   const out: unknown[] = [];
   for (let i = 0; ; i += 1000) {
-    const { data, error } = await supabaseAdmin.from('st_kk_lines').select(LINE_COLS).eq('kk_id', kkId)
+    const { data, error } = await supabaseAdmin.from(b.lines).select(LINE_COLS).eq('kk_id', kkId)
       .order('created_at').order('id').range(i, i + 999);
     if (error) return { lines: [], error: error.message };
     out.push(...(data ?? []));
@@ -24,10 +33,156 @@ export async function dongCua(kkId: number): Promise<{ lines: unknown[]; error?:
 }
 
 /** Sắp thay đổi dòng: version phải còn mở; đã Gửi thì về "chưa gửi" để app chính không chốt số cũ. */
-export async function moDeSua(kkId: number): Promise<string | null> {
-  const { data, error } = await supabaseAdmin.from('st_kk')
+async function moDeSua(b: BoKk, kkId: number): Promise<string | null> {
+  const { data, error } = await supabaseAdmin.from(b.kk)
     .update({ sent_at: null, sent_by_name: null, updated_at: new Date().toISOString() })
     .eq('id', kkId).eq('status', 'mo').select('id');
   if (error) return error.message;
   return data && data.length ? null : DA_DONG;
+}
+
+// GET            — điện thoại: version đang mở + các dòng đã quét
+// GET ?id=N      — app chính (admin): version N + các dòng
+export async function kkGet(b: BoKk, req: Request) {
+  const session = await getSession();
+  const id = Number(new URL(req.url).searchParams.get('id')) || 0;
+  const admin = session?.role === 'admin';
+  if (!(admin || (!id && canKiemKeSt(session)))) return camVao();
+  let kk;
+  if (id) {
+    const { data, error } = await supabaseAdmin.from(b.kk).select(KK_COLS).eq('id', id).maybeSingle();
+    if (error) return loi(error.message, 500);
+    kk = data;
+  } else {
+    const r = await kkDangMo(b);
+    if (r.error) return loi(r.error, 500);
+    kk = r.kk;
+  }
+  if (!kk) return NextResponse.json({ kk: null, lines: [] });
+  const d = await dongCua(b, kk.id);
+  if (d.error) return loi(d.error, 500);
+  return NextResponse.json({ kk, lines: d.lines });
+}
+
+// PUT — CHỈ app chính (admin)
+//   { viec: 'mo', id, so_ver, ngay, items, lots }  mở version: lưu danh sách LOT rồi mới bật
+//   { viec: 'dong', id, sent_at? }                 đóng; có sent_at thì chỉ đóng khi đúng lần Gửi đó (không ai vừa sửa)
+//   { viec: 'mo_lai', id }                         app chính chốt lỗi → mở lại, giữ nguyên các dòng
+export async function kkPut(bo: BoKk, req: Request) {
+  const session = await getSession();
+  if (session?.role !== 'admin') return loi('Chỉ app chính được ghi', 403);
+  const b = (await req.json().catch(() => null)) as {
+    viec?: string; id?: number; so_ver?: number; ngay?: string; sent_at?: string; items?: unknown[]; lots?: unknown[];
+  } | null;
+  const id = Number(b?.id);
+  if (!b || !Number.isInteger(id) || id <= 0) return loi('Thiếu id', 400);
+  const now = new Date().toISOString();
+  if (b.viec === 'mo') {
+    if (!Number.isInteger(b.so_ver) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.ngay)) || !Array.isArray(b.items) || !Array.isArray(b.lots)) {
+      return loi('Thiếu dữ liệu version', 400);
+    }
+    const { kk, error } = await kkDangMo(bo);
+    if (error) return loi(error, 500);
+    if (kk && kk.id !== id) return loi(`Ver ${kk.so_ver} đang mở`, 409);
+    const { data: cu } = await supabaseAdmin.from(bo.lines).select('id').eq('kk_id', id).limit(1);
+    if (cu?.length) return loi(`Version id ${id} đã có dòng quét`, 409);
+    const up = await supabaseAdmin.storage.from(ST_KK_BUCKET).upload(
+      bo.tep, Buffer.from(JSON.stringify({ kk_id: id, items: b.items, lots: b.lots }), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+    if (up.error) return loi(up.error.message, 500);
+    const { error: e } = await supabaseAdmin.from(bo.kk)
+      .upsert({ id, so_ver: b.so_ver, ngay: b.ngay, status: 'mo', sent_at: null, sent_by_name: null, updated_at: now }, { onConflict: 'id' });
+    if (e) return loi(e.message, 500);
+    return NextResponse.json({ ok: true });
+  }
+  if (b.viec === 'dong' || b.viec === 'mo_lai') {
+    let q = supabaseAdmin.from(bo.kk).update({ status: b.viec === 'dong' ? 'dong' : 'mo', updated_at: now }).eq('id', id);
+    if (b.viec === 'dong' && b.sent_at) q = q.eq('status', 'mo').eq('sent_at', b.sent_at);
+    const { data, error } = await q.select('id');
+    if (error) return loi(error.message, 500);
+    if (!data?.length && b.sent_at) return loi('Điện thoại vừa sửa hoặc chưa Gửi lại', 409);
+    return NextResponse.json({ ok: true, n: data?.length ?? 0 });
+  }
+  return loi('Sai việc', 400);
+}
+
+// POST { kk_id } — bấm Gửi: báo app chính là đã quét xong
+export async function kkGui(bo: BoKk, req: Request) {
+  const session = await getSession();
+  if (!canKiemKeSt(session)) return camVao();
+  const b = (await req.json().catch(() => null)) as { kk_id?: number } | null;
+  const id = Number(b?.kk_id) || 0;
+  const { count } = await supabaseAdmin.from(bo.lines).select('id', { count: 'exact', head: true }).eq('kk_id', id);
+  if (!count) return loi('Chưa quét thùng nào', 400);
+  const now = new Date().toISOString();
+  const { data, error } = await supabaseAdmin.from(bo.kk)
+    .update({ sent_at: now, sent_by_name: session!.fullName, updated_at: now }).eq('id', id).eq('status', 'mo').select('id');
+  if (error) return loi(error.message, 500);
+  if (!data?.length) return loi(DA_DONG, 409);
+  return NextResponse.json({ ok: true, n: count });
+}
+
+// Danh sách LOT của version đang mở — điện thoại tải 1 lần mỗi version rồi tra tại chỗ khi quét.
+export async function kkDanhSach(bo: BoKk) {
+  if (!canKiemKeSt(await getSession())) return camVao();
+  const { data, error } = await supabaseAdmin.storage.from(ST_KK_BUCKET).download(bo.tep);
+  if (error || !data) return loi('Chưa có danh sách LOT', 404);
+  return new NextResponse(await data.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+}
+
+// POST { kk_id, line, them_thung? } — ghi 1 thùng. LOT đã quét mà không có them_thung → 409 kèm các thùng cũ để hỏi lại.
+export async function dongThem(bo: BoKk, req: Request) {
+  const session = await getSession();
+  if (!canKiemKeSt(session)) return camVao();
+  const b = (await req.json().catch(() => null)) as { kk_id?: number; line?: StLineIn; them_thung?: boolean } | null;
+  const kkId = Number(b?.kk_id) || 0;
+  const c = cleanStLine(b?.line ?? {});
+  if (!c.row) return loi(c.error, 400);
+  let thung = 1;
+  if (c.row.lot_no) {
+    const { data: cu, error } = await supabaseAdmin.from(bo.lines).select(LINE_COLS)
+      .eq('kk_id', kkId).eq('lot_no', c.row.lot_no).order('thung');
+    if (error) return loi(error.message, 500);
+    if (cu?.length) {
+      if (!b?.them_thung) return NextResponse.json({ error: 'LOT này đã quét rồi', trung: cu }, { status: 409 });
+      thung = Math.max(...cu.map((x) => x.thung)) + 1;
+    }
+  }
+  const dong = await moDeSua(bo, kkId);
+  if (dong) return loi(dong, 409);
+  const { data, error } = await supabaseAdmin.from(bo.lines)
+    .insert({ ...c.row, kk_id: kkId, thung, created_by_name: session!.fullName }).select(LINE_COLS).single();
+  if (error) {
+    const trung = error.code === '23505';
+    return loi(trung ? 'LOT này vừa được lưu, quét lại để kiểm tra' : error.message, trung ? 409 : 500);
+  }
+  return NextResponse.json({ ok: true, line: data });
+}
+
+async function dongTheoId(bo: BoKk, id: string) {
+  const { data } = await supabaseAdmin.from(bo.lines).select('kk_id, lot_no, item_code').eq('id', id).maybeSingle();
+  return data as { kk_id: number; lot_no: string | null; item_code: string | null } | null;
+}
+
+// PATCH { line } — sửa kg / khu vực / ghi chú (mã hàng chỉ với thùng mất tem). Số LOT không đổi: quét nhầm thì xoá rồi quét lại.
+export async function dongSua(bo: BoKk, id: string, req: Request) {
+  if (!canKiemKeSt(await getSession())) return camVao();
+  const cu = await dongTheoId(bo, id);
+  if (!cu) return loi('Không tìm thấy dòng', 404);
+  const b = (await req.json().catch(() => null)) as { line?: StLineIn } | null;
+  const c = cleanStLine({ ...(b?.line ?? {}), lot_no: cu.lot_no, item_code: b?.line?.item_code || cu.item_code });
+  if (!c.row) return loi(c.error, 400);
+  const dong = await moDeSua(bo, cu.kk_id);
+  if (dong) return loi(dong, 409);
+  const { error } = await supabaseAdmin.from(bo.lines).update({ ...c.row, updated_at: new Date().toISOString() }).eq('id', id);
+  return error ? loi(error.message, 500) : NextResponse.json({ ok: true });
+}
+
+export async function dongXoa(bo: BoKk, id: string) {
+  if (!canKiemKeSt(await getSession())) return camVao();
+  const cu = await dongTheoId(bo, id);
+  if (!cu) return loi('Không tìm thấy dòng', 404);
+  const dong = await moDeSua(bo, cu.kk_id);
+  if (dong) return loi(dong, 409);
+  const { error } = await supabaseAdmin.from(bo.lines).delete().eq('id', id);
+  return error ? loi(error.message, 500) : NextResponse.json({ ok: true });
 }
