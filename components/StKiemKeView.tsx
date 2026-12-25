@@ -1,0 +1,244 @@
+'use client';
+
+// KIỂM KÊ HÀNG CHỜ SORTING (anh Hữu chốt 25/12/2026) — đi từng thùng, quét tem, sửa kg nếu lựa dở, Lưu.
+// Version do app chính mở / chốt; ở đây chỉ quét. 1 LOT tách 2 thùng (hư máy giữa chừng) → quét lại, chọn "Thùng khác".
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import BarcodeScanButton from './BarcodeScanButton';
+import { normalizeLot } from '@/lib/co-day';
+import { datDangNhapDo } from '@/lib/dang-nhap-do';
+import { decodeStLots, lotHien, type StKk, type StLine, type StLot } from '@/lib/st-kk';
+
+type Nhap = { editId: string | null; lotText: string; matTem: boolean; item: string; kg: string; note: string; themThung: boolean };
+const TRONG: Nhap = { editId: null, lotText: '', matTem: false, item: '', kg: '', note: '', themThung: false };
+const kgHien = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+const so = (s: string) => Number(s.trim().replace(',', '.'));
+
+export default function StKiemKeView() {
+  const [kk, setKk] = useState<StKk | null | undefined>(undefined);      // undefined = đang tải
+  const [lines, setLines] = useState<StLine[]>([]);
+  const [cat, setCat] = useState<{ kkId: number; lots: Map<string, StLot>; codes: string[] } | null>(null);
+  const [n, setN] = useState<Nhap>(TRONG);
+  const [khu, setKhu] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [xem, setXem] = useState<'da' | 'chua'>('da');
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch('/api/st-kk', { cache: 'no-store' });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error);
+      setKk(j.kk); setLines((j.lines ?? []).map((l: StLine) => ({ ...l, kg: Number(l.kg) })));
+    } catch (e) { setKk((k) => k ?? null); setErr((e as Error).message || 'Không tải được, thử lại'); }
+  }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void load(); }, [load]);
+
+  const kkId = kk?.id;
+  const taiDs = useCallback(async () => {
+    try {
+      const r = await fetch('/api/st-kk/catalog', { cache: 'no-store' });
+      if (!r.ok) throw new Error();
+      const d = decodeStLots(await r.json());
+      if (d.kkId !== kkId) throw new Error();
+      setCat(d); setErr('');
+    } catch { setErr('Chưa tải được danh sách LOT'); }
+  }, [kkId]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (kkId) void taiDs(); }, [kkId, taiDs]);
+
+  const key = n.matTem ? '' : normalizeLot(n.lotText);
+  const du = key.length === 10;
+  const lot = du ? cat?.lots.get(key) : undefined;
+  const trung = du && !n.editId ? lines.filter((l) => l.lot_no === key) : [];
+  const hoiTrung = trung.length > 0 && !n.themThung;
+  const dangDo = !n.editId && !!(n.lotText || n.matTem);
+  useEffect(() => { datDangNhapDo('st-kiem-ke', dangDo || !!n.editId); return () => datDangNhapDo('st-kiem-ke', false); }, [dangDo, n.editId]);
+
+  function nhapLot(text: string) {
+    const k = normalizeLot(text);
+    const l = k.length === 10 ? cat?.lots.get(k) : undefined;
+    const daCo = lines.some((x) => x.lot_no === k);
+    setMsg(''); setErr('');
+    setN({ ...TRONG, lotText: text, kg: l && l.kg > 0 && !daCo ? String(l.kg) : '' });
+  }
+
+  async function goi(url: string, method: string, body?: unknown) {
+    const r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Chưa lưu được, thử lại');
+    return j;
+  }
+  async function lam(viec: () => Promise<string>) {
+    setBusy(true); setErr(''); setMsg('');
+    try { setMsg(await viec()); } catch (e) { setErr((e as Error).message); }
+    await load(); setBusy(false);
+  }
+
+  function luu() {
+    if (!kk) return;
+    const kg = so(n.kg);
+    if (!n.matTem && !du) return setErr('Số LOT phải đủ 10 số');
+    if (n.matTem && !n.item.trim()) return setErr('Chưa nhập mã hàng');
+    if (!Number.isFinite(kg) || kg <= 0) return setErr('Trọng lượng phải lớn hơn 0');
+    const tong = kg + trung.reduce((s, l) => s + l.kg, 0);
+    if (lot && lot.kg > 0 && tong > lot.kg + 0.001 && !confirm(`Tổng ${kgHien(tong)} Kg lớn hơn kg của LOT (${kgHien(lot.kg)} Kg). Vẫn lưu?`)) return;
+    const line = { lot_no: n.matTem ? null : key, item_code: n.matTem ? n.item : lot?.item ?? (n.item || null), kg, khu_vuc: khu, note: n.note };
+    void lam(async () => {
+      if (n.editId) await goi(`/api/st-kk/lines/${n.editId}`, 'PATCH', { line });
+      else await goi('/api/st-kk/lines', 'POST', { kk_id: kk.id, line, them_thung: n.themThung });
+      setN(TRONG);
+      return `✓ ${n.editId ? 'Đã sửa' : 'Đã lưu'} ${n.matTem ? n.item.toUpperCase() : lotHien(key)} · ${kgHien(kg)} Kg`;
+    });
+  }
+  function sua(l: StLine) {
+    setErr(''); setMsg('');
+    setN({ editId: l.id, lotText: l.lot_no ?? '', matTem: !l.lot_no, item: l.item_code ?? '', kg: String(l.kg), note: l.note ?? '', themThung: false });
+    setKhu(l.khu_vuc ?? '');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function xoa(l: StLine) {
+    if (!confirm(`Xoá dòng ${lotHien(l.lot_no)} · ${l.item_code ?? ''} · ${kgHien(l.kg)} Kg?`)) return;
+    void lam(async () => { await goi(`/api/st-kk/lines/${l.id}`, 'DELETE'); if (n.editId === l.id) setN(TRONG); return 'Đã xoá dòng'; });
+  }
+
+  const daQuet = useMemo(() => new Set(lines.map((l) => l.lot_no).filter(Boolean)), [lines]);
+  const canKiem = useMemo(() => [...(cat?.lots.values() ?? [])].filter((l) => l.cho), [cat]);
+  const chua = useMemo(() => canKiem.filter((l) => !daQuet.has(l.lot)).sort((a, b) => a.item.localeCompare(b.item) || a.lot.localeCompare(b.lot)), [canKiem, daQuet]);
+
+  function gui() {
+    if (!kk || !confirm(`Gửi kiểm kê Ver ${kk.so_ver}: ${lines.length} thùng?${chua.length ? `\n\nCòn ${chua.length} LOT trong danh sách chờ CHƯA quét. App chính sẽ đề xuất xoá các LOT này.` : ''}`)) return;
+    void lam(async () => { const j = await goi('/api/st-kk', 'POST', { kk_id: kk.id }); return `✓ Đã gửi ${j.n} thùng sang app chính`; });
+  }
+
+  const inp = 'w-full h-12 px-3 border border-gray-300 rounded-md text-base text-brand-navy bg-white focus:outline-none focus:ring-2 focus:ring-brand-teal';
+  const the = 'bg-white rounded-xl shadow-sm border border-brand-surface-alt';
+
+  if (kk === undefined) return <p className="text-sm text-brand-navy-soft text-center py-6">Đang tải…</p>;
+  if (!kk) {
+    return (
+      <div className={`${the} p-5 text-center space-y-3`}>
+        <div className="text-base font-bold text-brand-navy">Chưa mở kiểm kê</div>
+        <p className="text-sm text-brand-navy-soft">App chính mở version kiểm kê thì ở đây mới quét được.</p>
+        {err && <div className="text-sm text-red-600">{err}</div>}
+        {msg && <div className="text-sm text-emerald-700">{msg}</div>}
+        <button type="button" onClick={() => { setErr(''); void load(); }} className="px-5 py-2.5 rounded-xl border border-brand-teal text-brand-teal font-semibold">Tải lại</button>
+      </div>
+    );
+  }
+  const khoaKg = !n.editId && !(n.matTem || (du && !hoiTrung));
+
+  return (
+    <div className="space-y-3">
+      <div className={`${the} p-3 space-y-3`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-sm font-bold text-brand-navy">Kiểm kê hàng chờ Sorting</div>
+          <div className="text-sm font-bold text-white bg-brand-navy rounded-md px-2 py-1 whitespace-nowrap">Ver {kk.so_ver} · {kk.ngay.split('-').reverse().join('/')}</div>
+        </div>
+        <div className={`text-xs border rounded-md px-3 py-2 ${kk.sent_at ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
+          {kk.sent_at ? '✅ Đã gửi app chính, chờ chốt. Quét thêm hoặc sửa thì phải gửi lại.' : '📝 Đang quét, chưa gửi app chính'}
+        </div>
+
+        <div className="text-xs font-semibold text-brand-navy">{n.editId ? '✏️ Sửa dòng' : '➕ Quét thùng'}</div>
+        {!n.matTem ? (
+          <div className="flex gap-2">
+            <input value={n.lotText} disabled={!!n.editId} onChange={(e) => nhapLot(e.target.value)} inputMode="numeric" placeholder="Quét tem hoặc gõ 10 số LOT" className={`${inp} min-w-0 disabled:bg-gray-100`} />
+            {!n.editId && <BarcodeScanButton label="📷 Quét" onScan={nhapLot} />}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="text-xs text-amber-700">Thùng mất tem: nhập mã hàng. App chính sẽ cấp số LOT mới khi chốt.</div>
+            <input value={n.item} onChange={(e) => setN({ ...n, item: e.target.value })} list="st-kk-ma" placeholder="Mã hàng" autoCapitalize="characters" className={inp} />
+            <datalist id="st-kk-ma">{(cat?.codes ?? []).map((c) => <option key={c} value={c} />)}</datalist>
+          </div>
+        )}
+        {!n.editId && (
+          <button type="button" onClick={() => { setErr(''); setMsg(''); setN(n.matTem ? TRONG : { ...TRONG, matTem: true }); }} className="text-xs text-brand-teal font-semibold underline">
+            {n.matTem ? 'Quay lại quét tem' : 'Thùng không có tem'}
+          </button>
+        )}
+        {!cat && <div className="text-xs text-amber-700">Đang tải danh sách LOT… <button type="button" className="underline font-semibold" onClick={() => void taiDs()}>Tải lại</button></div>}
+
+        {du && cat && (lot ? (
+          <div className={`text-sm rounded-md border px-3 py-2 ${lot.cho ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
+            <div className="font-bold">{lotHien(key)} · {lot.item}</div>
+            <div className="text-xs">{lot.name} · {kgHien(lot.kg)} Kg</div>
+            <div className="text-xs font-semibold mt-0.5">{lot.cho ? '✓ Có trong danh sách chờ' : '⚠ Không có trong danh sách chờ, vẫn lưu để bổ sung'}</div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="text-sm rounded-md border bg-amber-50 border-amber-300 text-amber-900 px-3 py-2">⚠ App không có LOT {lotHien(key)}. Kiểm lại số trên tem; đúng rồi thì nhập kg và lưu.</div>
+            <input value={n.item} onChange={(e) => setN({ ...n, item: e.target.value })} placeholder="Mã hàng ghi trên tem" autoCapitalize="characters" className={inp} />
+          </div>
+        ))}
+
+        {hoiTrung && (
+          <div className="rounded-md border-2 border-red-400 bg-red-50 px-3 py-3 space-y-2">
+            <div className="text-sm font-bold text-red-700">LOT này đã quét: {trung.map((l) => `thùng ${l.thung}: ${kgHien(l.kg)} Kg`).join(', ')}</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setN(TRONG)} className="min-h-[44px] rounded-lg border border-red-400 bg-white text-red-700 text-sm font-bold">Quét trùng, bỏ qua</button>
+              <button type="button" onClick={() => setN({ ...n, themThung: true, kg: '' })} className="min-h-[44px] rounded-lg bg-brand-navy text-white text-sm font-bold">Thùng khác cùng LOT</button>
+            </div>
+          </div>
+        )}
+        {n.themThung && <div className="text-xs font-semibold text-brand-navy">Thùng thứ {Math.max(0, ...trung.map((l) => l.thung)) + 1} của LOT. Nhập kg riêng của thùng này; nếu thùng trước đang ghi đủ cả LOT thì sửa lại kg thùng đó.</div>}
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className={`text-xs text-brand-navy ${khoaKg ? 'opacity-40' : ''}`}>Kg thực tế
+              <input disabled={khoaKg} value={n.kg} onChange={(e) => setN({ ...n, kg: e.target.value })} inputMode="decimal" className="w-full h-12 px-3 border-2 border-amber-400 rounded-md text-brand-navy font-bold text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-300" />
+            </label>
+            <label className="text-xs text-brand-navy">Khu vực (nếu có)
+              <input value={khu} onChange={(e) => setKhu(e.target.value)} maxLength={60} className={inp} />
+            </label>
+          </div>
+          <input disabled={khoaKg} value={n.note} onChange={(e) => setN({ ...n, note: e.target.value })} maxLength={200} placeholder="Ghi chú" className={`${inp} ${khoaKg ? 'opacity-40' : ''}`} />
+        {err && <div className="text-sm font-semibold text-red-600">{err}</div>}
+        {msg && <div className="text-sm font-semibold text-emerald-700">{msg}</div>}
+        <div className="flex gap-2">
+          <button type="button" onClick={luu} disabled={busy || khoaKg} className="flex-1 min-h-[48px] rounded-xl bg-brand-teal text-white font-bold disabled:opacity-50">{n.editId ? 'Lưu sửa' : 'Lưu thùng này'}</button>
+          {(n.editId || n.matTem) && <button type="button" onClick={() => setN(TRONG)} className="px-4 rounded-xl border border-gray-300 text-brand-navy">Huỷ</button>}
+        </div>
+      </div>
+
+      <div className={the}>
+        <div className="grid grid-cols-2 gap-1.5 p-2 border-b border-brand-surface-alt">
+          {([['da', `Đã quét ${lines.length} thùng`], ['chua', `Chưa quét ${cat ? chua.length : '…'} LOT`]] as const).map(([k, t]) => (
+            <button key={k} type="button" onClick={() => setXem(k)} aria-pressed={xem === k}
+              className={`min-h-[44px] rounded-lg text-sm font-bold border ${xem === k ? 'bg-brand-navy text-white border-brand-navy' : 'bg-white text-brand-navy border-brand-navy/30'}`}>{t}</button>
+          ))}
+        </div>
+        <div className="divide-y divide-brand-surface-alt">
+          {xem === 'da' && [...lines].reverse().map((l) => (
+            <div key={l.id} className="px-4 py-2.5 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-brand-navy">{lotHien(l.lot_no)}{l.thung > 1 && ` · thùng ${l.thung}`}</div>
+                <div className="font-bold text-[#ea580c] whitespace-nowrap">{kgHien(l.kg)} Kg</div>
+              </div>
+              <div className="text-xs text-brand-navy-soft">{[l.item_code, l.khu_vuc, l.note].filter(Boolean).join(' · ')}{l.lot_no && cat && !cat.lots.get(l.lot_no)?.cho && <span className="text-amber-700 font-semibold"> · ngoài danh sách chờ</span>}</div>
+              <div className="flex gap-6 mt-1">
+                <button type="button" onClick={() => sua(l)} disabled={busy} className="py-1 text-xs text-brand-teal font-semibold">Sửa</button>
+                <button type="button" onClick={() => xoa(l)} disabled={busy} className="py-1 text-xs text-red-600 font-semibold">Xoá</button>
+              </div>
+            </div>
+          ))}
+          {xem === 'da' && !lines.length && <p className="p-5 text-sm text-brand-navy-soft text-center">Chưa quét thùng nào.</p>}
+          {xem === 'chua' && chua.map((l) => (
+            <div key={l.lot} className="px-4 py-2 text-sm flex items-center justify-between gap-2">
+              <div><b className="text-brand-navy">{lotHien(l.lot)}</b> <span className="text-xs text-brand-navy-soft">{l.item}</span></div>
+              <div className="whitespace-nowrap text-brand-navy">{kgHien(l.kg)} Kg</div>
+            </div>
+          ))}
+          {xem === 'chua' && cat && !chua.length && <p className="p-5 text-sm text-emerald-700 text-center">Đã quét đủ danh sách chờ.</p>}
+        </div>
+        {lines.length > 0 && (
+          <div className="p-4 border-t border-brand-surface-alt">
+            <button type="button" onClick={gui} disabled={busy || !cat || !!kk.sent_at || dangDo || !!n.editId} className="w-full min-h-[48px] rounded-xl bg-[#ea580c] text-white font-bold disabled:opacity-50">
+              {kk.sent_at ? '✅ Đã gửi app chính' : '📤 Gửi kiểm kê sang app chính'}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

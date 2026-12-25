@@ -1,0 +1,42 @@
+// KIỂM KÊ HÀNG CHỜ SORTING (anh Hữu chốt 25/12/2026). App chính mở version → điện thoại quét từng thùng → Gửi → app chính chốt.
+// Tạm thời chỉ tài khoản tổ trưởng CO (anh Hiếu phụ trách luôn Sorting + đóng gói).
+
+export const ST_KK_BUCKET = 'plan-files';
+export const ST_KK_PATH = 'st-kk.json';   // danh sách LOT của version đang mở (app chính đẩy khi mở)
+
+export type StKk = { id: number; so_ver: number; ngay: string; status: 'mo' | 'dong'; sent_at: string | null; sent_by_name: string | null };
+export type StLine = {
+  id: string; lot_no: string | null; item_code: string | null; kg: number; thung: number;
+  khu_vuc: string | null; note: string | null; created_by_name: string | null; created_at: string;
+};
+/** cho = LOT nằm trong danh sách chờ lúc mở version (kg = kg còn chờ). */
+export type StLot = { lot: string; item: string; name: string; kg: number; cho: boolean };
+
+export function canKiemKeSt(s: { role: string; department: string | null } | null): boolean {
+  return !!s && s.department === 'CO' && s.role === 'leader';
+}
+
+/** { kk_id, items: [[mã, tên]], lots: [[lot, chỉ_số_mã, kg, 0|1]] } → Map */
+export function decodeStLots(j: unknown): { kkId: number; lots: Map<string, StLot>; codes: string[] } {
+  const o = (j ?? {}) as { kk_id?: number; items?: [string, string][]; lots?: [string, number, number, number][] };
+  const items = Array.isArray(o.items) ? o.items : [];
+  const lots = new Map<string, StLot>();
+  for (const [lot, i, kg, cho] of Array.isArray(o.lots) ? o.lots : []) {
+    lots.set(lot, { lot, item: items[i]?.[0] ?? '', name: items[i]?.[1] ?? '', kg: Number(kg) || 0, cho: cho === 1 });
+  }
+  return { kkId: Number(o.kk_id) || 0, lots, codes: items.map((x) => x[0]) };
+}
+
+export const lotHien = (l: string | null) => (l && l.length === 10 ? `${l.slice(0, 6)}-${l.slice(6)}` : l || 'Mất tem');
+
+export type StLineIn = { lot_no?: string | null; item_code?: string | null; kg?: number; khu_vuc?: string | null; note?: string | null };
+export function cleanStLine(b: StLineIn): { row?: { lot_no: string | null; item_code: string | null; kg: number; khu_vuc: string | null; note: string | null }; error?: string } {
+  const lot = String(b.lot_no ?? '').trim() || null;
+  if (lot && !/^\d{10}$/.test(lot)) return { error: 'Số LOT phải đủ 10 số' };
+  const item = String(b.item_code ?? '').trim().toUpperCase().slice(0, 32) || null;
+  if (!lot && !item) return { error: 'Thùng mất tem phải nhập mã hàng' };
+  const kg = Number(b.kg);
+  if (!Number.isFinite(kg) || kg <= 0 || kg >= 100000) return { error: 'Trọng lượng phải lớn hơn 0' };
+  const chu = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n) || null;
+  return { row: { lot_no: lot, item_code: item, kg: Math.round(kg * 1000) / 1000, khu_vuc: chu(b.khu_vuc, 60), note: chu(b.note, 200) } };
+}
