@@ -47,6 +47,19 @@ const todayISO = () => {
 
 type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in';
 
+// Menu 2 tầng của tổ trưởng CO (anh Hữu 25/12/2026: gom thao tác theo Coating / AB…, làm cho tài khoản anh Hiếu trước):
+// hàng trên = mục, hàng dưới = thao tác của mục. Bộ phận khác + tổ viên CO vẫn menu 1 tầng như cũ.
+type MucCO = 'tang_ca' | 'coating' | 'ab';
+const MUC_CO: { key: MucCO; label: string; tabs: { key: Tab; label: string }[] }[] = [
+  { key: 'tang_ca', label: 'Tăng ca', tabs: [
+    { key: 'overtime', label: 'Đăng ký tăng ca' }, { key: 'summary', label: 'Tổng hợp tăng ca' }, { key: 'today', label: 'Tăng ca hôm nay' }] },
+  { key: 'coating', label: 'Coating', tabs: [
+    { key: 'co_day', label: 'Sản lượng CO' }, { key: 'prod_sum', label: 'Tổng hợp sản lượng' },
+    { key: 'dccd', label: 'In phiếu DCCD' }, { key: 'kho_son', label: '🎨 Kho sơn' }] },
+  { key: 'ab', label: 'AB', tabs: [
+    { key: 'ab_day', label: 'Sản lượng AB' }, { key: 'prod_sum', label: 'Tổng hợp sản lượng' }, { key: 'dccd', label: 'In phiếu DCCD' }] },
+];
+
 function OvertimeView({ department, isLeader }: { department: string; isLeader: boolean }) {
   return (
     <div className="space-y-3">
@@ -121,6 +134,10 @@ export default function RegisterLayout({
         : 'summary';
 
   const [activeTab, setActiveTab] = useState<Tab>(defaultTab);
+  const menuGom = isCO && isLeader;
+  const [muc, setMuc] = useState<MucCO>('tang_ca');
+  // Tổng hợp sản lượng + In phiếu DCCD có ở cả 2 mục → chỉ hiện công đoạn của mục đang mở
+  const mucStage = !menuGom ? undefined : muc === 'ab' ? ('84' as const) : ('86' as const);
   const [labelsDate, setLabelsDate] = useState(todayISO());
   /**
    * Số dòng phiếu kho đang treo CHƯA LƯU, do `WarehouseSlipView` báo lên
@@ -214,7 +231,55 @@ export default function RegisterLayout({
       {/* Nút menu (anh Hữu 07/11/2026: chữ không được tràn viền): cho XUỐNG DÒNG cân đối, mọi nút cao
           bằng nhau 44px (= 2 dòng) — iPhone/Android chữ tiếng Việt rộng hơn máy tính (font Geist không có
           dấu tiếng Việt, máy tự mượn font khác) nên KHÔNG ép 1 dòng (whitespace-nowrap). */}
-      <div className={`grid ${cols} gap-1.5 mb-3`}>
+      {menuGom && (
+        <div className="mb-3 space-y-2">
+          <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Mục">
+            {MUC_CO.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                role="tab"
+                aria-selected={muc === m.key}
+                onClick={() => {
+                  if (m.key === muc) return;
+                  if (!chanNeuChuaLuu(khoChuaLuu)) return;
+                  setMuc(m.key);
+                  setActiveTab(m.tabs[0].key);
+                }}
+                className={`min-h-[48px] px-1 rounded-xl text-[15px] leading-tight font-bold transition border ${
+                  muc === m.key
+                    ? 'bg-brand-navy text-white border-brand-navy shadow-md shadow-brand-navy/30'
+                    : 'bg-white text-brand-navy border-brand-navy/30 hover:bg-brand-navy/10'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/70 border border-brand-navy/15 p-1.5">
+            {(MUC_CO.find((m) => m.key === muc) ?? MUC_CO[0]).tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                aria-pressed={activeTab === t.key}
+                onClick={() => {
+                  if (t.key === activeTab) return;
+                  if (!chanNeuChuaLuu(khoChuaLuu)) return;
+                  setActiveTab(t.key);
+                }}
+                className={`min-h-[44px] px-1 py-1 rounded-lg text-[13px] leading-tight text-center [text-wrap:balance] font-semibold transition border ${
+                  activeTab === t.key
+                    ? 'bg-brand-teal text-white border-brand-teal'
+                    : 'bg-white text-brand-teal border-brand-teal/30 hover:bg-brand-teal/10'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!menuGom && <div className={`grid ${cols} gap-1.5 mb-3`}>
         {tabs.map((t) => {
           const active = activeTab === t.key;
           const activeCls =
@@ -258,7 +323,7 @@ export default function RegisterLayout({
             </button>
           );
         })}
-      </div>
+      </div>}
 
       {(activeTab === 'overtime' || (activeTab === 'summary' && !isLeader)) && (
         <OvertimeView department={department} isLeader={isLeader} />
@@ -281,12 +346,12 @@ export default function RegisterLayout({
         <PlanView department={department} isLeader={isLeader} isQlsx={isQlsx} />
       )}
 
-      {activeTab === 'dccd' && <CoDccdCard />}
+      {activeTab === 'dccd' && <CoDccdCard key={mucStage ?? 'all'} stage={mucStage} />}
 
       {/* key theo công đoạn: đổi tab CO ↔ AB là dựng lại màn (không dùng lẫn danh sách LOT / phiếu) */}
       {activeTab === 'co_day' && <CoDailyView key="86" stage="86" canSend={isLeader} currentUserFullName={currentUserFullName} />}
       {activeTab === 'ab_day' && <CoDailyView key="84" stage="84" canSend={isLeader} currentUserFullName={currentUserFullName} />}
-      {activeTab === 'prod_sum' && <CoProdSummaryView />}
+      {activeTab === 'prod_sum' && <CoProdSummaryView key={mucStage ?? 'all'} stage={mucStage} />}
       {activeTab === 'kho_son' && <KhoSonView onChuaLuu={setKhoChuaLuu} />}
 
       {activeTab === 'stops' && <StopReasonsView readOnly={isQlsx} department={department} />}

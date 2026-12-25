@@ -6,9 +6,15 @@
 import { DccdCard } from './PlanView';
 import { DCCD_GJ_BY_DEPT } from '@/lib/departments';
 import { useCoCodes } from './CoCodes';
+import type { CoStage } from '@/lib/co-day';
 
-export default function CoDccdCard() {
+// stage (25/12/2026): menu gom theo mục → mục Coating chỉ CĐ 86, mục AB chỉ CĐ 84; bỏ trống = cả hai như cũ.
+export default function CoDccdCard({ stage }: { stage?: CoStage }) {
   const co = useCoCodes('86');
   const ab = useCoCodes('84');
-  return <DccdCard options={DCCD_GJ_BY_DEPT.CO} onlyCodes={{ '86': co.map((c) => c[0]), '84': ab.map((c) => c[0]) }} />;
+  const codes: Record<string, string[]> = { '86': co.map((c) => c[0]), '84': ab.map((c) => c[0]) };
+  if (stage) {
+    return <DccdCard options={DCCD_GJ_BY_DEPT.CO.filter(([g]) => g === stage)} onlyCodes={{ [stage]: codes[stage] }} />;
+  }
+  return <DccdCard options={DCCD_GJ_BY_DEPT.CO} onlyCodes={codes} />;
 }

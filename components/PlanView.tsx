@@ -200,7 +200,7 @@ export function DccdCard({ options, onlyCodes }: { options: [string, string][]; 
   }
   const codeList = byGj ? [...gjMap.keys()] : (onlyCodes as string[] | undefined) ?? [];
   const only = byGj || codeList.length > 0 ? new Set(codeList.map((c) => c.toUpperCase())) : null;
-  const groupName = byGj ? 'Coating hoặc A/B' : 'Coating';
+  const groupName = !byGj ? 'Coating' : options.length > 1 ? 'Coating hoặc A/B' : options[0][0] === '84' ? 'A/B' : 'Coating';
   const gjLabel = (g: string | null | undefined) => options.find(([v]) => v === g)?.[1] ?? '';
   useEffect(() => {
     if ((!q && !only) || catalog !== null) return;

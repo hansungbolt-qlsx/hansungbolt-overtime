@@ -36,7 +36,8 @@ const STATUS: Record<string, string> = {
   draft: '📝 chưa gửi app chính', pending: '📤 đang đẩy sang app chính', received: '✅ app chính đã nhận',
 };
 
-export default function CoProdSummaryView() {
+// stage (25/12/2026): menu gom theo mục → chỉ hiện khối của mục đó; bỏ trống = cả 2 khối như cũ.
+export default function CoProdSummaryView({ stage }: { stage?: Block['stage'] }) {
   const [date, setDate] = useState(todayISO());
   const [blocks, setBlocks] = useState<Block[] | null>(null);
   const [err, setErr] = useState('');
@@ -76,7 +77,7 @@ export default function CoProdSummaryView() {
 
       {blocks === null && <p className="text-sm text-brand-navy-soft text-center">Đang tải…</p>}
 
-      {(blocks ?? []).map((b) => (
+      {(blocks ?? []).filter((b) => !stage || b.stage === stage).map((b) => (
         <div key={b.stage} className="bg-white rounded-xl shadow-sm border border-brand-surface-alt overflow-hidden">
           <div className={`${COLOR[b.stage]} text-white px-4 py-2.5 flex items-center justify-between gap-2`}>
             <div className="font-bold">{TITLE[b.stage]}</div>
