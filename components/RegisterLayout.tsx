@@ -47,11 +47,11 @@ const todayISO = () => {
   return `${y}-${m}-${day}`;
 };
 
-type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap';
+type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap' | 'packing';
 
 // Menu 2 tầng của tổ trưởng CO (anh Hữu 25/12/2026: gom thao tác theo Coating / AB…, làm cho tài khoản anh Hiếu trước):
 // hàng trên = mục, hàng dưới = thao tác của mục. Bộ phận khác + tổ viên CO vẫn menu 1 tầng như cũ.
-type MucCO = 'tang_ca' | 'coating' | 'ab' | 'sorting';
+type MucCO = 'tang_ca' | 'coating' | 'ab' | 'sorting' | 'packing';
 const MUC_CO: { key: MucCO; label: string; tabs: { key: Tab; label: string }[] }[] = [
   { key: 'tang_ca', label: 'Tăng ca', tabs: [
     { key: 'overtime', label: 'Đăng ký tăng ca' }, { key: 'summary', label: 'Tổng hợp tăng ca' }, { key: 'today', label: 'Tăng ca hôm nay' }] },
@@ -61,6 +61,8 @@ const MUC_CO: { key: MucCO; label: string; tabs: { key: Tab; label: string }[] }
   { key: 'ab', label: 'AB', tabs: [
     { key: 'ab_day', label: 'Sản lượng AB' }, { key: 'prod_sum', label: 'Tổng hợp sản lượng' }, { key: 'dccd', label: 'In phiếu DCCD' }] },
   { key: 'sorting', label: 'Sorting', tabs: [{ key: 'st_nhap', label: 'Nhập sản lượng' }, { key: 'st_kk', label: 'Kiểm kê hàng chờ' }] },
+  // Anh Hữu 25/12/2026: chỉ tạo sẵn menu, xây sau khi Sorting hoàn thành
+  { key: 'packing', label: 'Packing', tabs: [{ key: 'packing', label: 'Packing' }] },
 ];
 
 function OvertimeView({ department, isLeader }: { department: string; isLeader: boolean }) {
@@ -236,7 +238,7 @@ export default function RegisterLayout({
           dấu tiếng Việt, máy tự mượn font khác) nên KHÔNG ép 1 dòng (whitespace-nowrap). */}
       {menuGom && (
         <div className="mb-3 space-y-2">
-          <div className="grid grid-cols-4 gap-1.5" role="tablist" aria-label="Mục">
+          <div className="grid grid-cols-5 gap-1" role="tablist" aria-label="Mục">
             {MUC_CO.map((m) => (
               <button
                 key={m.key}
@@ -249,7 +251,7 @@ export default function RegisterLayout({
                   setMuc(m.key);
                   setActiveTab(m.tabs[0].key);
                 }}
-                className={`min-h-[48px] px-0.5 rounded-xl text-sm leading-tight font-bold transition border ${
+                className={`min-h-[48px] px-0 rounded-xl text-[11.5px] min-[375px]:text-[13px] leading-tight font-bold transition border ${
                   muc === m.key
                     ? 'bg-brand-navy text-white border-brand-navy shadow-md shadow-brand-navy/30'
                     : 'bg-white text-brand-navy border-brand-navy/30 hover:bg-brand-navy/10'
@@ -259,7 +261,7 @@ export default function RegisterLayout({
               </button>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/70 border border-brand-navy/15 p-1.5">
+          {muc !== 'packing' && <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/70 border border-brand-navy/15 p-1.5">
             {(MUC_CO.find((m) => m.key === muc) ?? MUC_CO[0]).tabs.map((t) => (
               <button
                 key={t.key}
@@ -279,7 +281,7 @@ export default function RegisterLayout({
                 {t.label}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
       )}
       {!menuGom && <div className={`grid ${cols} gap-1.5 mb-3`}>
@@ -360,6 +362,13 @@ export default function RegisterLayout({
       {activeTab === 'st_nhap' && <StNhapView />}
 
       {activeTab === 'st_kk' && <StKiemKeView />}
+
+      {activeTab === 'packing' && (
+        <div className="bg-white rounded-xl shadow-sm border border-brand-surface-alt p-6 text-center">
+          <div className="text-base font-bold text-brand-navy">Packing</div>
+          <p className="mt-1 text-sm text-brand-navy-soft">Phần này đang chuẩn bị, chưa sử dụng được.</p>
+        </div>
+      )}
 
       {activeTab === 'stops' && <StopReasonsView readOnly={isQlsx} department={department} />}
 
