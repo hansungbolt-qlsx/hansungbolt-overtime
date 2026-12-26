@@ -4,7 +4,7 @@
 // (app/templates/sorting/nhap/nhap.html). Lưu → app chính lấy trong khoảng 1 phút, ghi phiếu, trả số phiếu hoặc lý do từ chối.
 import { useEffect, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
-import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip } from './StChung';
+import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OSoNguoi } from './StChung';
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
@@ -247,8 +247,8 @@ export default function StNhapView() {
         {goc && (
           <div className="space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
-              <label className={lab}>Ngày sort<input type="date" value={o.ngay} onChange={doiNen('ngay')} className={inp} /></label>
-              <label className={lab}>Số người<input inputMode="numeric" value={o.nguoi} onChange={doi('nguoi')} onFocus={(e) => e.target.select()} className={inp} /></label>
+              <ONgayGio lab={lab} nhan="Ngày sort" kieu="date" value={o.ngay} max={homNay()} onChange={doiNen('ngay')} />
+              <OSoNguoi lab={lab} value={o.nguoi} onChange={(v) => doi('nguoi')({ target: { value: v } })} />
               {dl.d.noi && <ChonNguoi className={`${lab} col-span-2`} inp={inp} toi={toi} nguoi={nguoi} value={o.vh} onChange={(vh) => setO((v) => ({ ...v, vh }))} />}
               <label className={`${lab} col-span-2`}>Thiết bị
                 <select value={o.may} onChange={doiNen('may')} className={inp}>
@@ -261,17 +261,17 @@ export default function StNhapView() {
                   <input type="checkbox" checked={o.quaNgay} onChange={(e) => tichQua(e.target.checked)} className="w-6 h-6 shrink-0" />Qua ngày <span className="font-normal text-xs">(LOT bắt đầu từ hôm trước)</span></label>
                 {o.truoc.map((t, i) => (
                   <div key={o.truoc.length - i} className="col-span-2 grid grid-cols-2 gap-2 border-b border-gray-300 pb-2">
-                    <label className={lab}>Hôm trước<input type="date" value={t.d} onChange={(e) => doiDong(i, { d: e.target.value, tayD: true })} className={inp} /></label>
+                    <ONgayGio lab={lab} nhan="Hôm trước" kieu="date" value={t.d} onChange={(e) => doiDong(i, { d: e.target.value, tayD: true })} />
                     <div className="flex items-end justify-end gap-2">
                       {i === 0 && <button type="button" onClick={themNgay} className="h-12 px-2 text-xs text-brand-teal font-semibold">+ Thêm ngày</button>}
                       {o.truoc.length > 1 && <button type="button" aria-label="Bỏ ngày này" onClick={() => boDong(i)} className="h-12 px-3 text-red-600 font-semibold">✕</button>}
                     </div>
-                    <label className={lab}>Hôm trước: bắt đầu<input type="time" value={t.a} onChange={(e) => doiDong(i, { a: e.target.value, tayA: true })} className={inp} /></label>
-                    <label className={lab}>Hôm trước: kết thúc<input type="time" value={t.b} onChange={(e) => doiDong(i, { b: e.target.value })} className={inp} /></label>
+                    <ONgayGio lab={lab} nhan="Hôm trước: bắt đầu" kieu="time" value={t.a} onChange={(e) => doiDong(i, { a: e.target.value, tayA: true })} />
+                    <ONgayGio lab={lab} nhan="Hôm trước: kết thúc" kieu="time" value={t.b} onChange={(e) => doiDong(i, { b: e.target.value })} />
                   </div>
                 ))}
-                <label className={lab}>{o.quaNgay ? 'Hôm nay: bắt đầu' : 'Bắt đầu'}<input type="time" value={o.tu} onChange={doi('tu')} className={inp} /></label>
-                <label className={lab}>{o.quaNgay ? 'Hôm nay: kết thúc' : 'Hoàn thành'}<input type="time" value={o.den} onChange={doi('den')} className={inp} /></label>
+                <ONgayGio lab={lab} nhan={o.quaNgay ? 'Hôm nay: bắt đầu' : 'Bắt đầu'} kieu="time" value={o.tu} onChange={doi('tu')} />
+                <ONgayGio lab={lab} nhan={o.quaNgay ? 'Hôm nay: kết thúc' : 'Hoàn thành'} kieu="time" value={o.den} onChange={doi('den')} />
                 {phutLua && <div className="col-span-2 text-xs text-brand-navy">Thời gian lựa: {phutLua.length > 1 && `${phutLua.map(chuPhut).join(' + ')} = `}<b>{chuPhut(phutLua.reduce((a, b) => a + b, 0))}</b></div>}
                 {loiGio && (o.tu || o.den) && <div className="col-span-2 text-xs font-semibold text-red-600">{loiGio}</div>}
               </div>

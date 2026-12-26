@@ -3,7 +3,7 @@
 // HÀNG CONG trên điện thoại (anh Hữu 26/12/2026) — mục riêng trong Sorting, cùng luật với trang Hàng cong của app chính (st_cong.py).
 // Quản lý theo MÃ + kg chờ ép, không theo LOT xi mạ. Hàng đạt đóng gói bằng LOT tự tạo. Đếm tồn thực tế chỉ làm ở app chính.
 import { useEffect, useState } from 'react';
-import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip } from './StChung';
+import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio } from './StChung';
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
@@ -98,12 +98,12 @@ export default function StCongView() {
             <div className="grid grid-cols-2 gap-2">
               <label className={`${lab} col-span-2`}>Mã hàng
                 <select value={o.ma} disabled={!!goc.phieu} onChange={doi('ma')} className={inp}><option value="">— chọn —</option>{ton.map((t) => <option key={t[0]} value={t[0]}>{t[0]}</option>)}</select></label>
-              <label className={`${lab} ${goc.loai === 'EP' ? 'col-span-2' : ''}`}>Ngày<input type="date" value={o.ngay} max={homNayVn()} onChange={doi('ngay')} className={inp} /></label>
+              <ONgayGio lab={`${lab} ${goc.loai === 'EP' ? 'col-span-2' : ''}`} nhan="Ngày" kieu="date" value={o.ngay} max={homNayVn()} onChange={doi('ngay')} />
               {goc.loai !== 'EP' && <label className={lab}>Thiết bị
                 <select value={o.may} onChange={doi('may')} className={inp}><option value="">— chọn —</option>{dl.l.may.filter((m) => m[3] || String(m[0]) === o.may).map((m) => <option key={m[0]} value={m[0]}>{m[1]}</option>)}</select></label>}
               <ChonNguoi className={`${lab} col-span-2`} inp={inp} toi={toi} nguoi={nguoi} value={o.vh} onChange={(vh) => setO((v) => ({ ...v, vh }))} />
-              <label className={lab}>Bắt đầu<input type="time" value={o.tu} onChange={doi('tu')} className={inp} /></label>
-              <label className={lab}>Hoàn thành<input type="time" value={o.den} onChange={doi('den')} className={inp} /></label>
+              <ONgayGio lab={lab} nhan="Bắt đầu" kieu="time" value={o.tu} onChange={doi('tu')} />
+              <ONgayGio lab={lab} nhan="Hoàn thành" kieu="time" value={o.den} onChange={doi('den')} />
               {goc.loai === 'EP' ? <label className={`${lab} col-span-2`}>Đem ép (Kg)<input inputMode="decimal" value={o.ep} onChange={doi('ep')} className={key} /></label> : <>
                 <label className={lab}>Số lượng đạt (EA)<input inputMode="numeric" value={o.ok} onChange={doi('ok')} className={key} /></label>
                 <label className={lab}>Cong cuối (Kg)<input inputMode="decimal" value={o.cong} onChange={doi('cong')} className={key} /></label>

@@ -70,3 +70,39 @@ export function ChonNguoi({ value, onChange, toi, nguoi, className, inp }: { val
       </select></label>
   );
 }
+
+/** Ô ngày / giờ gọn (anh Hữu 26/12/2026): iPhone tự vẽ ô date/time theo kiểu riêng (chữ dài xuống dòng, ô giờ trống co lại) nên tự hiện
+ *  26.12.2026 / 08:30, ô thật trong suốt phủ kín để chạm vào là mở lịch / giờ. Máy có chuột phải gọi showPicker (như DateButton). */
+export function ONgayGio({ nhan, kieu, value, onChange, max, lab }: { nhan: string; kieu: 'date' | 'time'; value: string; onChange: (e: { target: { value: string } }) => void; max?: string; lab: string }) {
+  return (
+    <label className={lab}>{nhan}
+      <span className="relative flex items-center justify-center h-12 border border-gray-300 rounded-md bg-white text-base text-brand-navy tabular-nums focus-within:ring-2 focus-within:ring-brand-teal">
+        {value ? (kieu === 'date' ? value.split('-').reverse().join('.') : value.slice(0, 5)) : <span className="text-gray-400">{kieu === 'date' ? 'chọn ngày' : '--:--'}</span>}
+        <input type={kieu} value={value} max={max} onChange={onChange}
+          onClick={(e) => { if (window.matchMedia?.('(pointer: fine)').matches) try { e.currentTarget.showPicker(); } catch { /* trình duyệt cũ */ } }}
+          className="absolute inset-0 w-full h-full min-w-0 opacity-0 cursor-pointer" />
+      </span></label>
+  );
+}
+
+/** Số người: gõ thẳng số, hoặc bấm mũi tên lên / xuống. Ít nhất 1. */
+export function OSoNguoi({ value, onChange, lab }: { value: string; onChange: (v: string) => void; lab: string }) {
+  const n = Math.max(1, Math.trunc(Number(value)) || 1);
+  const nut = 'flex-1 w-12 flex items-center justify-center bg-slate-50 text-brand-navy active:bg-brand-teal active:text-white disabled:text-gray-300';
+  return (
+    <div className={lab}>
+      <label htmlFor="so-nguoi">Số người</label>
+      <div className="flex h-12 border border-gray-300 rounded-md bg-white overflow-hidden focus-within:ring-2 focus-within:ring-brand-teal">
+        <input id="so-nguoi" inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 2))} onFocus={(e) => e.target.select()} onBlur={() => onChange(String(n))}
+          className="flex-1 w-0 min-w-0 text-center text-base text-brand-navy focus:outline-none" />
+        <div className="flex flex-col border-l border-gray-300 divide-y divide-gray-300">
+          <button type="button" aria-label="Thêm 1 người" onClick={() => onChange(String(Math.min(99, n + 1)))} className={nut}><Mui len /></button>
+          <button type="button" aria-label="Bớt 1 người" disabled={n <= 1} onClick={() => onChange(String(n - 1))} className={nut}><Mui /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
+const Mui = ({ len = false }: { len?: boolean }) => (
+  <svg viewBox="0 0 20 20" fill="currentColor" className={`w-5 h-5 ${len ? 'rotate-180' : ''}`} aria-hidden="true"><path d="M5 7.5 10 13l5-5.5z" /></svg>
+);
