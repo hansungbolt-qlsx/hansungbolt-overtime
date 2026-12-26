@@ -6,12 +6,13 @@
 export type Phieu = {
   id: number; so: string; ngay: string; inputId: number; lot: string; lan: number; ma: string; may: number | null;
   tu: string; den: string; nguoi: number; kg: number; ea: number; ok: number; ngDau: number; ngLan: number; ngKhac: number;
-  ngGhi: string; xong: boolean; fifo: boolean; ghi: string; ver: number; lai: boolean; truoc: Truoc[];
+  ngGhi: string; xong: boolean; fifo: boolean; ghi: string; ver: number; lai: boolean; truoc: Truoc[]; vh: string;
 };
 /** LOT qua ngày: 1 dòng = phần lựa của 1 ngày trước ngày sort: [ngày, bắt đầu, kết thúc]. */
 export type Truoc = [string, string, string];
-export type Op = {
-  id: string; viec: 'them' | 'sua' | 'xoa'; entry_id: number | null; base_ver: number | null; data: NhapData;
+/** kieu của lệnh: không có = phiếu Sorting · 'cong' = phiếu hàng cong · 'gui89' = quét LOT xi mạ gửi VVN (anh Hữu 26/12/2026). */
+export type Op<D = NhapData> = {
+  id: string; viec: 'them' | 'sua' | 'xoa'; entry_id: number | null; base_ver: number | null; data: D;
   status: 'cho' | 'dang' | 'xong' | 'loi' | 'bo'; loi: string | null; entry_no: string | null; created_by_name: string | null; created_at: string;
 };
 /** Đúng tên trường của form app chính (st_core.kiem_va_ghi). */
@@ -19,13 +20,16 @@ export type NhapData = {
   input_id: number; lot_no: string; entry_no?: string; gdcode: string; pass_no: number; sort_date: string; machine_id: number; start_time: string; end_time: string;
   operator_count: number; input_kg: number; input_ea: number; ok_ea: number; ng_dau_than_ea: number; ng_lan_ea: number; ng_khac_ea: number;
   ng_khac_note: string; note: string; done: boolean; fifo_override: boolean; fifo_note: string;
-  chay_lai: boolean; gio_truoc: Truoc[];
+  chay_lai: boolean; gio_truoc: Truoc[]; nguoi_vh?: string; kieu?: undefined;
 };
 type Item = [string, string, string, string, string, string, number, number];      // mã, tên, quy cách, nhóm, Part No, khách, NAMI, không cần lựa
 type LotRow = [number, string, number, number, string, string, string, string, number, number, number]; // id, lot, lần, mã, nguồn, NCC, chỉ thị, ngày về, kg, ea, ERP đã xoá
 type TtRow = [number, number, string, number, number, number, number, number, number]; // id, xong, đã sang CĐ sau, đã kg, đã ea, số phiếu, còn kg, còn ea, đang chờ
 export type TepLot = { items: Item[]; nguon: Record<string, string>; may: [number, string, string, number][]; rpm: [number, number, string, number][]; lots: LotRow[] };
-export type TepDong = { tt: TtRow[]; phieu: DongPhieu[] };
+/** ng / cong / gui: chỉ có khi app chính đã lên bản 26/12/2026. */
+export type TepDong = { tt: TtRow[]; phieu: DongPhieu[]; ng?: string[]; cong?: { ton: TonCong[]; phieu: DongCong[] }; gui?: { ma: string[]; da: [number, string, string, string, string][] } };
+export type TonCong = [string, string, number, number | null, string];           // mã, tên, chờ ép kg, EA, ngày ép cuối
+type DongCong = [number, string, string, LoaiCong, string, string, number | null, string, string, number, number, number, string, string, number];
 type DongPhieu = (string | number | null | Truoc[])[];
 
 export type LotInfo = {
@@ -41,7 +45,7 @@ export const chuanLot = (s: string) => (s || '').replace(/\D/g, '').slice(0, 10)
 export function docPhieu(r: DongPhieu): Phieu {
   const n = (i: number) => Number(r[i]) || 0, s = (i: number) => String(r[i] ?? '');
   return { id: n(0), so: s(1), ngay: s(2), inputId: n(3), lot: s(4), lan: n(5), ma: s(6), may: r[7] === null ? null : n(7), tu: s(8), den: s(9), nguoi: n(10),
-    kg: n(11), ea: n(12), ok: n(13), ngDau: n(14), ngLan: n(15), ngKhac: n(16), ngGhi: s(17), xong: n(18) === 1, fifo: n(19) === 1, ghi: s(20), ver: n(21), lai: n(22) === 1, truoc: Array.isArray(r[23]) ? r[23] : [] };
+    kg: n(11), ea: n(12), ok: n(13), ngDau: n(14), ngLan: n(15), ngKhac: n(16), ngGhi: s(17), xong: n(18) === 1, fifo: n(19) === 1, ghi: s(20), ver: n(21), lai: n(22) === 1, truoc: Array.isArray(r[23]) ? r[23] : [], vh: s(24) };
 }
 
 export class DuLieuSt {
@@ -49,8 +53,9 @@ export class DuLieuSt {
   readonly theoId = new Map<number, LotRow>();
   readonly tt = new Map<number, TtRow>();
   readonly phieu: Phieu[];
+  readonly cong: PhieuCong[];
   private readonly rpmMap = new Map<string, number>();
-  constructor(readonly l: TepLot, d: TepDong) {
+  constructor(readonly l: TepLot, readonly d: TepDong) {
     for (const x of l.lots) {
       this.theoId.set(x[0], x);
       const c = this.theoLot.get(x[1]);
@@ -58,6 +63,7 @@ export class DuLieuSt {
     }
     for (const t of d.tt) this.tt.set(t[0], t);
     this.phieu = d.phieu.map(docPhieu);
+    this.cong = (d.cong?.phieu ?? []).map(([id, so, ngay, loai, ma, lot, may, tu, den, ok, cong, ep, vh, ghi, ver]) => ({ id, so, ngay, loai, ma, lot, may, tu, den, ok, cong, ep, vh, ghi, ver }));
     for (const [i, lan, nhom, rpm] of l.rpm) this.rpmMap.set(`${l.items[i][0]}|${lan}|${nhom}`, rpm);
   }
 
@@ -101,6 +107,7 @@ export class DuLieuSt {
   }
 }
 
+export const homNayVn = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 const RE_NGAY = /^\d{4}-\d{2}-\d{2}$/, RE_GIO = /^([01]\d|2[0-3]):[0-5]\d$/;
 const phut = (a: string, b: string) => Number(b.slice(0, 2)) * 60 + Number(b.slice(3)) - Number(a.slice(0, 2)) * 60 - Number(a.slice(3));
 const congNgay = (s: string, n: number) => new Date(Date.parse(s) + n * 86400_000).toISOString().slice(0, 10);
@@ -133,6 +140,7 @@ export function kiemNhap(d: Partial<NhapData> | null | undefined): { data?: Nhap
   const lot = chu(d.lot_no, 16), ngay = chu(d.sort_date, 10);
   if (!Number.isInteger(d.input_id) || !lot) return { loi: 'Chưa quét LOT' };
   if (!RE_NGAY.test(ngay) || Number.isNaN(Date.parse(ngay))) return { loi: 'Ngày sort không hợp lệ' };
+  if (ngay > homNayVn()) return { loi: 'Ngày sort không được sau hôm nay' };
   const may = so(d.machine_id);
   if (!Number.isInteger(may) || may <= 0) return { loi: 'Chưa chọn thiết bị' };
   const tu = chu(d.start_time, 5), den = chu(d.end_time, 5);
@@ -149,11 +157,60 @@ export function kiemNhap(d: Partial<NhapData> | null | undefined): { data?: Nhap
   if (ea <= 0) return { loi: lai ? 'Phiếu chạy lại phải nhập Số lượng (EA)' : 'Số lượng (EA) phải > 0' };
   if (n1 < 0 || n2 < 0 || n3 < 0) return { loi: 'Số NG không được âm' };
   if (ok < 0 || n1 + n2 + n3 > ea) return { loi: 'Số NG lớn hơn số lượng sort' };
+  if (Math.round(ok) + Math.round(n1 + n2 + n3) > Math.round(ea)) return { loi: 'Số OK + NG lớn hơn số lượng sort' };
   const qua = d.fifo_override === true, lyDo = chu(d.fifo_note, 255);
   if (qua && !lyDo) return { loi: 'Xác nhận cho qua FIFO phải ghi lý do' };
   return { data: { input_id: d.input_id as number, lot_no: lot, entry_no: chu(d.entry_no, 24) || undefined, gdcode: chu(d.gdcode, 32), pass_no: so(d.pass_no) || 1,
     sort_date: ngay, machine_id: may, start_time: tu, end_time: den, operator_count: Math.max(Math.trunc(ng), 1), input_kg: Math.round(kg * 1000) / 1000,
     input_ea: Math.round(ea), ok_ea: Math.round(ok), ng_dau_than_ea: Math.round(n1), ng_lan_ea: Math.round(n2), ng_khac_ea: Math.round(n3),
     ng_khac_note: chu(d.ng_khac_note, 255), note: chu(d.note, 500), done: lai || d.done === true, fifo_override: qua && !lai, fifo_note: lyDo,
-    chay_lai: lai, gio_truoc: truoc } };
+    chay_lai: lai, gio_truoc: truoc, nguoi_vh: d.nguoi_vh === undefined ? undefined : chu(d.nguoi_vh, 64) } };
+}
+
+// ─────────── HÀNG CONG (anh Hữu 26/12/2026) — cùng luật với st_cong.kiem_va_ghi bên app chính ───────────
+export type LoaiCong = 'CHAY_LAI' | 'EP' | 'EP_LAI' | 'DEM';
+export const TEN_CONG: Record<LoaiCong, string> = { CHAY_LAI: 'Cong chạy lại', EP: 'Ép thẳng', EP_LAI: 'Ép thẳng chạy lại', DEM: 'Đếm tồn thực tế' };
+export type PhieuCong = { id: number; so: string; ngay: string; loai: LoaiCong; ma: string; lot: string; may: number | null; tu: string; den: string; ok: number; cong: number; ep: number; vh: string; ghi: string; ver: number };
+export type CongData = { kieu: 'cong'; entry_no?: string; loai: LoaiCong; gdcode: string; ngay: string; lot_no: string; machine_id: number | null; start_time: string; end_time: string;
+  ok_ea: number; cong_kg: number; ep_kg: number; nguoi_vh: string; note: string };
+export type GuiData = { kieu: 'gui89'; lot_no: string; gdcode: string };
+
+/** LOT tự tạo kế tiếp của ngày (như st_cong.lot_goi_y): YYMMDD + 0901, 0902… lots = LOT đã dùng, kể cả phiếu app chính chưa nhận. */
+export function lotCongMoi(ngay: string, lots: string[]): string {
+  const dau = ngay.slice(2).replace(/-/g, '');
+  const n = lots.filter((l) => l.startsWith(dau)).map((l) => Number(l.slice(6))).filter((v) => v > 900 && v < 8999);
+  return dau + String(Math.max(900, ...n) + 1).padStart(4, '0');
+}
+export function kiemCong(d: Partial<CongData> | null | undefined): { data?: CongData; loi?: string } {
+  if (!d) return { loi: 'Thiếu dữ liệu' };
+  const so = (v: unknown) => (v === '' || v === null || v === undefined ? 0 : Number(v));
+  const chu = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
+  const loai = d.loai as LoaiCong, ngay = chu(d.ngay, 10), gdcode = chu(d.gdcode, 32), tu = chu(d.start_time, 5), den = chu(d.end_time, 5);
+  if (!['CHAY_LAI', 'EP', 'EP_LAI'].includes(loai)) return { loi: 'Chưa chọn loại phiếu' };
+  if (!gdcode) return { loi: 'Chưa chọn mã hàng' };
+  if (!RE_NGAY.test(ngay) || Number.isNaN(Date.parse(ngay))) return { loi: 'Ngày không hợp lệ' };
+  if (ngay > homNayVn()) return { loi: 'Ngày không được sau hôm nay' };
+  if ((tu && !RE_GIO.test(tu)) || (den && !RE_GIO.test(den))) return { loi: 'Giờ không hợp lệ' };
+  let ok = so(d.ok_ea), cong = so(d.cong_kg), ep = so(d.ep_kg), lot = '', may: number | null = null;
+  if (![ok, cong, ep].every((v) => Number.isFinite(v) && v >= 0 && v < 1e9)) return { loi: 'Số nhập không hợp lệ' };
+  if (loai === 'EP') {
+    ok = 0; cong = 0;
+    if (Math.round(ep * 1000) <= 0) return { loi: 'Phải nhập kg đem ép' };
+  } else {
+    ep = 0; ok = Math.round(ok);
+    if (ok <= 0 && Math.round(cong * 1000) <= 0) return { loi: 'Phải nhập số lượng đạt hoặc kg cong cuối' };
+    lot = String(d.lot_no ?? '').replace(/\D/g, '');
+    if (lot.length === 9) lot = lot.slice(0, 6) + lot.slice(6).padStart(4, '0');       // '261226-901'
+    const n = Number(lot.slice(6)), ngayLot = `20${lot.slice(0, 2)}-${lot.slice(2, 4)}-${lot.slice(4, 6)}`;
+    if (lot.length !== 10 || n < 500 || n > 8999) return { loi: 'LOT tự tạo phải có số cuối từ 500 trở lên, vd 261226-901' };
+    if (Number.isNaN(Date.parse(ngayLot)) || new Date(ngayLot).toISOString().slice(0, 10) !== ngayLot) return { loi: '6 số đầu của LOT phải là ngày (năm, tháng, ngày)' };
+    may = so(d.machine_id);
+    if (!Number.isInteger(may) || may <= 0) return { loi: 'Chưa chọn thiết bị' };
+  }
+  return { data: { kieu: 'cong', entry_no: chu(d.entry_no, 24) || undefined, loai, gdcode, ngay, lot_no: lot, machine_id: may, start_time: tu, end_time: den,
+    ok_ea: ok, cong_kg: Math.round(cong * 1000) / 1000, ep_kg: Math.round(ep * 1000) / 1000, nguoi_vh: chu(d.nguoi_vh, 64), note: chu(d.note, 300) } };
+}
+export function kiemGui(d: Partial<GuiData> | null | undefined): { data?: GuiData; loi?: string } {
+  const lot = chuanLot(String(d?.lot_no ?? ''));
+  return lot.length === 10 ? { data: { kieu: 'gui89', lot_no: lot, gdcode: String(d?.gdcode ?? '').trim().slice(0, 32) } } : { loi: 'Chưa quét LOT' };
 }
