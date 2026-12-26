@@ -27,7 +27,7 @@ type LotRow = [number, string, number, number, string, string, string, string, n
 type TtRow = [number, number, string, number, number, number, number, number, number]; // id, xong, đã sang CĐ sau, đã kg, đã ea, số phiếu, còn kg, còn ea, đang chờ
 export type TepLot = { items: Item[]; nguon: Record<string, string>; may: [number, string, string, number][]; rpm: [number, number, string, number][]; lots: LotRow[] };
 /** ng / cong / noi: chỉ có khi app chính đã lên bản 26/12/2026. */
-export type TepDong = { tt: TtRow[]; phieu: DongPhieu[]; ng?: string[]; cong?: { ton: TonCong[]; phieu: DongCong[] }; noi?: Record<string, Noi89>; muon?: [number, number][]; pk?: PkRow[] | null };
+export type TepDong = { tt: TtRow[]; phieu: DongPhieu[]; ng?: string[]; cong?: { ton: TonCong[]; phieu: DongCong[] }; noi?: Record<string, Noi89>; muon?: [number, number][]; pk?: PkRow[] | null; nguoi?: string[] };
 /** Hàng chờ Packing app chính tính sẵn (pk_core.hang_cho): lot, mã, tên, nhóm, vào hàng chờ từ, từ ngày, chỉ thị, tổng EA, đã đóng EA, còn EA, còn kg. */
 type PkRow = [string, string, string, string, string, string, string, number, number, number, number];
 /** muon: LOT lần 1 đã Coating mà chưa có phiếu lựa [id, kg chưa có phiếu] → vẫn nhập được phiếu lần 1 muộn (st_core.lan_1_muon).

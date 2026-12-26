@@ -78,5 +78,6 @@ export function useStNhap() {
       return 'Đã bỏ';
     });
   }
-  return { dl, ops, nhip, bayGio, toi, nguoi, busy, err, setErr, msg, setMsg, load, gui, lam, bo };
+  // danh sách người vận hành do app chính gửi (anh Hữu duyệt 26/12/2026); tệp cũ chưa có thì tạm lấy nhân viên cùng bộ phận
+  return { dl, ops, nhip, bayGio, toi, nguoi: dl?.d.nguoi ?? nguoi, busy, err, setErr, msg, setMsg, load, gui, lam, bo };
 }
