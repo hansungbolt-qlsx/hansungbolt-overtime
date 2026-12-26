@@ -65,10 +65,10 @@ export default function StChoView({ ben }: { ben: 'st' | 'pk' }) {
                 <div key={x.lot} className="px-3 py-2 border-t border-brand-surface-alt flex items-start justify-between gap-2 text-sm">
                   <div className="min-w-0">
                     <div className="font-mono font-bold text-blue-700">{lotHien(x.lot)}</div>
-                    <div className="text-xs text-brand-navy-soft">{[`${pk ? 'từ' : 'về'} ${ngayVn(x.ngay)}`, x.nguon, x.saeji && `chỉ thị ${x.saeji}`].filter(Boolean).join(' · ')}</div>
+                    <div className="text-xs text-blue-700">{[`${pk ? 'từ' : 'về'} ${ngayVn(x.ngay)}`, x.nguon, x.saeji && `chỉ thị ${x.saeji}`].filter(Boolean).join(' · ')}</div>
                     {x.daLam && <div className="text-xs font-semibold text-orange-700">{x.daLam}</div>}
                   </div>
-                  <div className="shrink-0 text-right"><div className="font-bold text-brand-navy">{nf(x.kg, 1)} Kg</div><div className="text-xs text-brand-navy-soft">{nf(x.ea)} EA</div></div>
+                  <div className="shrink-0 text-right"><div className="font-bold text-blue-700">{nf(x.kg, 1)} Kg</div><div className="text-xs text-blue-700">{nf(x.ea)} EA</div></div>
                 </div>
               ))}
             </div>
