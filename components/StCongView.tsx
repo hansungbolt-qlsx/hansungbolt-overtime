@@ -7,7 +7,7 @@ import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio } f
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
-import { TEN_CONG, homNayVn, kiemCong, lotCongMoi, type CongData, type LoaiCong, type Op, type PhieuCong } from '@/lib/st-nhap';
+import { TEN_CONG, homNayVn, kiemCong, soEa, lotCongMoi, type CongData, type LoaiCong, type Op, type PhieuCong } from '@/lib/st-nhap';
 
 type O = { ngay: string; ma: string; lot: string | null; may: string; tu: string; den: string; ok: string; cong: string; ep: string; vh: string | null; ghi: string };
 type Goc = { loai: LoaiCong; phieu: PhieuCong | null; thay: string | null; uid: string };
@@ -37,7 +37,7 @@ export default function StCongView() {
   const mo = (g: Goc, v: O) => { setErr(''); setMsg(''); setGoc(g); setO(v); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const tuPhieu = (p: PhieuCong): O => ({ ngay: p.ngay, ma: p.ma, lot: p.lot ? lotHien(p.lot) : null, may: p.may ? String(p.may) : '', tu: p.tu, den: p.den, ok: p.ok ? String(p.ok) : '', cong: p.cong ? String(p.cong) : '', ep: p.ep ? String(p.ep) : '', vh: p.vh, ghi: p.ghi });
   const duLieu = (g: Goc, v: O): Partial<CongData> => ({ kieu: 'cong', entry_no: g.phieu?.so, loai: g.loai, gdcode: v.ma, ngay: v.ngay, lot_no: g.loai === 'EP' ? '' : v.lot ?? lot, machine_id: v.may ? Number(v.may) : null,
-    start_time: v.tu, end_time: v.den, ok_ea: so(v.ok), cong_kg: so(v.cong), ep_kg: so(v.ep), nguoi_vh: v.vh ?? toi, note: v.ghi });
+    start_time: v.tu, end_time: v.den, ok_ea: soEa(v.ok), cong_kg: so(v.cong), ep_kg: so(v.ep), nguoi_vh: v.vh ?? toi, note: v.ghi });
 
   function luu() {
     if (!goc) return;
@@ -63,6 +63,10 @@ export default function StCongView() {
   function suaLai(c: Op<CongData>) {
     const d = c.data, p = c.viec === 'sua' ? dl!.cong.find((y) => y.id === c.entry_id) ?? null : null;
     if (c.viec === 'sua' && !p) return setErr('Phiếu này không còn ở app chính, bấm Bỏ');
+    if (p && p.ver !== c.base_ver) {                // nơi khác đã sửa: mở theo số mới nhất, không đè bằng số cũ
+      mo({ loai: p.loai, phieu: p, thay: c.id, uid: crypto.randomUUID() }, tuPhieu(p));
+      return setErr('Phiếu đã được sửa ở nơi khác. Đây là số mới nhất, sửa lại chỗ cần rồi lưu');
+    }
     mo({ loai: d.loai, phieu: p, thay: c.id, uid: crypto.randomUUID() }, { ngay: d.ngay, ma: d.gdcode, lot: d.lot_no ? lotHien(d.lot_no) : null, may: d.machine_id ? String(d.machine_id) : '', tu: d.start_time, den: d.end_time,
       ok: d.ok_ea ? String(d.ok_ea) : '', cong: d.cong_kg ? String(d.cong_kg) : '', ep: d.ep_kg ? String(d.ep_kg) : '', vh: d.nguoi_vh, ghi: d.note });
   }

@@ -5,11 +5,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
 import { normalizeLot } from '@/lib/co-day';
-import { datDangNhapDo } from '@/lib/dang-nhap-do';
+import { datDangNhapDo, kiemPhien } from '@/lib/dang-nhap-do';
 import { decodeStLots, lotHien, type StKk, type StLine, type StLot } from '@/lib/st-kk';
 
-type Nhap = { editId: string | null; lotText: string; matTem: boolean; item: string; kg: string; note: string; themThung: boolean };
-const TRONG: Nhap = { editId: null, lotText: '', matTem: false, item: '', kg: '', note: '', themThung: false };
+type Nhap = { editId: string | null; lotText: string; matTem: boolean; item: string; kg: string; note: string; themThung: boolean; uid: string };
+/** uid = khoá của thùng đang nhập: mạng yếu bấm Lưu lại vẫn chỉ 1 dòng. */
+const trong = (): Nhap => ({ editId: null, lotText: '', matTem: false, item: '', kg: '', note: '', themThung: false, uid: crypto.randomUUID() });
 const kgHien = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
 const so = (s: string) => Number(s.trim().replace(',', '.'));
 
@@ -20,7 +21,7 @@ export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN })
   const [kk, setKk] = useState<StKk | null | undefined>(undefined);      // undefined = đang tải
   const [lines, setLines] = useState<StLine[]>([]);
   const [cat, setCat] = useState<{ kkId: number; lots: Map<string, StLot>; codes: string[] } | null>(null);
-  const [n, setN] = useState<Nhap>(TRONG);
+  const [n, setN] = useState<Nhap>(trong);
   const [khu, setKhu] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -29,7 +30,7 @@ export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN })
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(api, { cache: 'no-store' });
+      const r = kiemPhien(await fetch(api, { cache: 'no-store' }));
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
       setKk(j.kk); setLines((j.lines ?? []).map((l: StLine) => ({ ...l, kg: Number(l.kg) })));
@@ -64,11 +65,11 @@ export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN })
     const l = k.length === 10 ? cat?.lots.get(k) : undefined;
     const daCo = lines.some((x) => x.lot_no === k);
     setMsg(''); setErr('');
-    setN({ ...TRONG, lotText: text, kg: l && l.kg > 0 && !daCo ? String(l.kg) : '' });
+    setN({ ...trong(), lotText: text, kg: l && l.kg > 0 && !daCo ? String(l.kg) : '' });
   }
 
   async function goi(url: string, method: string, body?: unknown) {
-    const r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const r = kiemPhien(await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }));
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Chưa lưu được, thử lại');
     return j;
@@ -83,27 +84,27 @@ export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN })
     if (!kk) return;
     const kg = so(n.kg);
     if (!n.matTem && !du) return setErr('Số LOT phải đủ 10 số');
-    if (n.matTem && !n.item.trim()) return setErr('Chưa nhập mã hàng');
+    if ((n.matTem || (!n.editId && cat && !lot)) && !n.item.trim()) return setErr('Chưa nhập mã hàng');
     if (!Number.isFinite(kg) || kg <= 0) return setErr('Trọng lượng phải lớn hơn 0');
     const tong = kg + trung.reduce((s, l) => s + l.kg, 0);
     if (lot && lot.kg > 0 && tong > lot.kg + 0.001 && !confirm(`Tổng ${kgHien(tong)} Kg lớn hơn kg của LOT (${kgHien(lot.kg)} Kg). Vẫn lưu?`)) return;
     const line = { lot_no: n.matTem ? null : key, item_code: n.matTem ? n.item : lot?.item ?? (n.item || null), kg, khu_vuc: khu, note: n.note };
     void lam(async () => {
       if (n.editId) await goi(`${api}/lines/${n.editId}`, 'PATCH', { line });
-      else await goi(`${api}/lines`, 'POST', { kk_id: kk.id, line, them_thung: n.themThung });
-      setN(TRONG);
+      else await goi(`${api}/lines`, 'POST', { id: n.uid, kk_id: kk.id, line, them_thung: n.themThung });
+      setN(trong());
       return `✓ ${n.editId ? 'Đã sửa' : 'Đã lưu'} ${n.matTem ? n.item.toUpperCase() : lotHien(key)} · ${kgHien(kg)} Kg`;
     });
   }
   function sua(l: StLine) {
     setErr(''); setMsg('');
-    setN({ editId: l.id, lotText: l.lot_no ?? '', matTem: !l.lot_no, item: l.item_code ?? '', kg: String(l.kg), note: l.note ?? '', themThung: false });
+    setN({ editId: l.id, lotText: l.lot_no ?? '', matTem: !l.lot_no, item: l.item_code ?? '', kg: String(l.kg), note: l.note ?? '', themThung: false, uid: '' });
     setKhu(l.khu_vuc ?? '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function xoa(l: StLine) {
     if (!confirm(`Xoá dòng ${lotHien(l.lot_no)} · ${l.item_code ?? ''} · ${kgHien(l.kg)} Kg?`)) return;
-    void lam(async () => { await goi(`${api}/lines/${l.id}`, 'DELETE'); if (n.editId === l.id) setN(TRONG); return 'Đã xoá dòng'; });
+    void lam(async () => { await goi(`${api}/lines/${l.id}`, 'DELETE'); if (n.editId === l.id) setN(trong()); return 'Đã xoá dòng'; });
   }
 
   const daQuet = useMemo(() => new Set(lines.map((l) => l.lot_no).filter(Boolean)), [lines]);
@@ -157,7 +158,7 @@ export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN })
           </div>
         )}
         {!n.editId && (
-          <button type="button" onClick={() => { setErr(''); setMsg(''); setN(n.matTem ? TRONG : { ...TRONG, matTem: true }); }} className="text-xs text-brand-teal font-semibold underline">
+          <button type="button" onClick={() => { setErr(''); setMsg(''); setN(n.matTem ? trong() : { ...trong(), matTem: true }); }} className="text-xs text-brand-teal font-semibold underline">
             {n.matTem ? 'Quay lại quét tem' : 'Thùng không có tem'}
           </button>
         )}
@@ -180,7 +181,7 @@ export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN })
           <div className="rounded-md border-2 border-red-400 bg-red-50 px-3 py-3 space-y-2">
             <div className="text-sm font-bold text-red-700">LOT này đã quét: {trung.map((l) => `thùng ${l.thung}: ${kgHien(l.kg)} Kg`).join(', ')}</div>
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setN(TRONG)} className="min-h-[44px] rounded-lg border border-red-400 bg-white text-red-700 text-sm font-bold">Quét trùng, bỏ qua</button>
+              <button type="button" onClick={() => setN(trong())} className="min-h-[44px] rounded-lg border border-red-400 bg-white text-red-700 text-sm font-bold">Quét trùng, bỏ qua</button>
               <button type="button" onClick={() => setN({ ...n, themThung: true, kg: '' })} className="min-h-[44px] rounded-lg bg-brand-navy text-white text-sm font-bold">Thùng khác cùng LOT</button>
             </div>
           </div>
@@ -200,7 +201,7 @@ export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN })
         {msg && <div className="text-sm font-semibold text-emerald-700">{msg}</div>}
         <div className="flex gap-2">
           <button type="button" onClick={luu} disabled={busy || khoaKg} className="flex-1 min-h-[48px] rounded-xl bg-brand-teal text-white font-bold disabled:opacity-50">{n.editId ? 'Lưu sửa' : 'Lưu thùng này'}</button>
-          {(n.editId || n.matTem) && <button type="button" onClick={() => setN(TRONG)} className="px-4 rounded-xl border border-gray-300 text-brand-navy">Huỷ</button>}
+          {(n.editId || n.matTem) && <button type="button" onClick={() => setN(trong())} className="px-4 rounded-xl border border-gray-300 text-brand-navy">Huỷ</button>}
         </div>
       </div>
 

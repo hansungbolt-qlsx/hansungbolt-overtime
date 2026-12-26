@@ -2,6 +2,7 @@
 
 // Dữ liệu chung của các màn Sorting trên điện thoại (Nhập sản lượng · Hàng cong — anh Hữu 26/12/2026): tải 2 tệp + lệnh đang chờ, gửi lệnh, bỏ lệnh.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { kiemPhien } from '@/lib/dang-nhap-do';
 import { DuLieuSt, type CongData, type NhapData, type Op, type TepDong, type TepLot } from '@/lib/st-nhap';
 
 export type OpSt = Op<NhapData | CongData>;
@@ -24,7 +25,7 @@ export function useStNhap() {
     if (dangTai.current) return;
     dangTai.current = true;
     try {
-      const r = await fetch(`/api/st-nhap?xem=${[...vuaGui.current].join(',')}`, { cache: 'no-store' });
+      const r = kiemPhien(await fetch(`/api/st-nhap?xem=${[...vuaGui.current].join(',')}`, { cache: 'no-store' }));
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Không tải được, thử lại');
       let doi = false;
@@ -60,7 +61,7 @@ export function useStNhap() {
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); };
   }, [load, coCho]);
   async function gui(body: Record<string, unknown>, uid: string) {
-    const r = await fetch('/api/st-nhap', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const r = kiemPhien(await fetch('/api/st-nhap', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Chưa lưu được, thử lại');
     vuaGui.current.add(uid);
@@ -73,7 +74,7 @@ export function useStNhap() {
   function bo(c: OpSt) {
     if (!confirm(c.status === 'loi' ? 'Bỏ phiếu bị từ chối này?' : 'Huỷ lệnh này? App chính chưa nhận.')) return;
     void lam(async () => {
-      const r = await fetch(`/api/st-nhap?id=${c.id}`, { method: 'DELETE' });
+      const r = kiemPhien(await fetch(`/api/st-nhap?id=${c.id}`, { method: 'DELETE' }));
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Chưa huỷ được, thử lại');
       return 'Đã bỏ';
     });

@@ -10,7 +10,7 @@ export const KK_SORTING: BoKk = { kk: 'st_kk', lines: 'st_kk_lines', tep: 'st-kk
 export const KK_PACKING: BoKk = { kk: 'pk_kk', lines: 'pk_kk_lines', tep: 'pk-kk.json' };
 
 const KK_COLS = 'id, so_ver, ngay, status, sent_at, sent_by_name';
-const LINE_COLS = 'id, lot_no, item_code, kg, thung, khu_vuc, note, created_by_name, created_at';
+const LINE_COLS = 'id, lot_no, item_code, kg, thung, khu_vuc, note, created_by_name, created_at, updated_at';
 const DA_DONG = 'Version kiểm kê này đã đóng ở app chính';
 const loi = (error: string | undefined, status: number) => NextResponse.json({ error }, { status });
 const camVao = () => loi('Không có quyền', 403);
@@ -129,14 +129,26 @@ export async function kkDanhSach(bo: BoKk) {
   return new NextResponse(await data.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
-// POST { kk_id, line, them_thung? } — ghi 1 thùng. LOT đã quét mà không có them_thung → 409 kèm các thùng cũ để hỏi lại.
+// POST { id?, kk_id, line, them_thung? } — ghi 1 thùng. id = khoá điện thoại tự sinh: gửi lại cùng id thì cập nhật đúng dòng đó, không thêm thùng. LOT đã quét mà không có them_thung → 409 kèm các thùng cũ để hỏi lại.
 export async function dongThem(bo: BoKk, req: Request) {
   const session = await getSession();
   if (!canKiemKeSt(session)) return camVao();
-  const b = (await req.json().catch(() => null)) as { kk_id?: number; line?: StLineIn; them_thung?: boolean } | null;
+  const b = (await req.json().catch(() => null)) as { id?: string; kk_id?: number; line?: StLineIn; them_thung?: boolean } | null;
   const kkId = Number(b?.kk_id) || 0;
   const c = cleanStLine(b?.line ?? {});
   if (!c.row) return loi(c.error, 400);
+  const uid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(b?.id)) ? b!.id : undefined;
+  if (uid) {                                       // lần trước đã ghi mà điện thoại mất câu trả lời
+    const { data: cu, error } = await supabaseAdmin.from(bo.lines).select('kk_id, lot_no, item_code').eq('id', uid).maybeSingle();
+    if (error) return loi(error.message, 500);
+    if (cu) {
+      if (cu.kk_id !== kkId || cu.lot_no !== c.row.lot_no) return loi('Thùng này đã lưu trước đó, xem danh sách bên dưới', 409);
+      const dong = await moDeSua(bo, kkId);
+      if (dong) return loi(dong, 409);
+      const u = await supabaseAdmin.from(bo.lines).update(c.row).eq('id', uid).select(LINE_COLS).single();
+      return u.error ? loi(u.error.message, 500) : NextResponse.json({ ok: true, line: u.data });
+    }
+  }
   let thung = 1;
   if (c.row.lot_no) {
     const { data: cu, error } = await supabaseAdmin.from(bo.lines).select(LINE_COLS)
@@ -150,7 +162,7 @@ export async function dongThem(bo: BoKk, req: Request) {
   const dong = await moDeSua(bo, kkId);
   if (dong) return loi(dong, 409);
   const { data, error } = await supabaseAdmin.from(bo.lines)
-    .insert({ ...c.row, kk_id: kkId, thung, created_by_name: session!.fullName }).select(LINE_COLS).single();
+    .insert({ ...(uid ? { id: uid } : {}), ...c.row, kk_id: kkId, thung, created_by_name: session!.fullName }).select(LINE_COLS).single();
   if (error) {
     const trung = error.code === '23505';
     return loi(trung ? 'LOT này vừa được lưu, quét lại để kiểm tra' : error.message, trung ? 409 : 500);

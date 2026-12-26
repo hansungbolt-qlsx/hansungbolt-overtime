@@ -11,7 +11,7 @@ const COLS = 'id, viec, entry_id, base_ver, data, status, loi, entry_no, created
 const loi500 = (m: string) => NextResponse.json({ error: m }, { status: 500 });
 type Data = NhapData | CongData;
 const kiem = (d?: Data) => (d?.kieu === 'cong' ? kiemCong(d) : kiemNhap(d as NhapData | undefined));
-const kieu = (d: Data) => JSON.stringify(Object.entries(d).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
+const kieu = (d: Data) => JSON.stringify(Object.entries(d).filter(([k, v]) => v !== undefined && k !== 'con_kg').sort(([a], [b]) => (a < b ? -1 : 1)));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // GET — điện thoại: bản của 2 tệp, nhịp app chính, lệnh còn chờ / bị từ chối (+ ?xem=id,id: kết quả các lệnh vừa gửi)

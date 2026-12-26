@@ -20,7 +20,7 @@ export type NhapData = {
   input_id: number; lot_no: string; entry_no?: string; gdcode: string; pass_no: number; sort_date: string; machine_id: number; start_time: string; end_time: string;
   operator_count: number; input_kg: number; input_ea: number; ok_ea: number; ng_dau_than_ea: number; ng_lan_ea: number; ng_khac_ea: number;
   ng_khac_note: string; note: string; done: boolean; fifo_override: boolean; fifo_note: string;
-  chay_lai: boolean; gio_truoc: Truoc[]; nguoi_vh?: string; lot_xm?: string; kieu?: undefined;
+  chay_lai: boolean; gio_truoc: Truoc[]; nguoi_vh?: string; lot_xm?: string; con_kg?: number; kieu?: undefined;
 };
 type Item = [string, string, string, string, string, string, number, number];      // mã, tên, quy cách, nhóm, Part No, khách, NAMI, không cần lựa
 type LotRow = [number, string, number, number, string, string, string, string, number, number, number]; // id, lot, lần, mã, nguồn, NCC, chỉ thị, ngày về, kg, ea, ERP đã xoá
@@ -170,6 +170,8 @@ export function goiYTruoc(phieu: { may: number | null; ngay: string; den: string
   const d = c.reduce((m, p) => (p.ngay > m ? p.ngay : m), '');
   return { ngay: d, tu: c.filter((p) => p.ngay === d).reduce((m, p) => (p.den > m ? p.den : m), '') };
 }
+/** Đọc ô số lượng (EA): '12,500' / '12.500' là 12500, không phải 12,5. */
+export const soEa = (s: string) => { const t = s.trim(); return t === '' ? 0 : Number(/^\d{1,3}([.,]\d{3})+$/.test(t) ? t.replace(/[.,]/g, '') : t.replace(',', '.')); };
 /** Kiểm + chuẩn hoá trước khi lưu lệnh (điện thoại và API dùng chung). App chính vẫn kiểm lại lần cuối. */
 export function kiemNhap(d: Partial<NhapData> | null | undefined): { data?: NhapData; loi?: string } {
   if (!d) return { loi: 'Thiếu dữ liệu' };
@@ -202,7 +204,8 @@ export function kiemNhap(d: Partial<NhapData> | null | undefined): { data?: Nhap
     sort_date: ngay, machine_id: may, start_time: tu, end_time: den, operator_count: Math.max(Math.trunc(ng), 1), input_kg: Math.round(kg * 1000) / 1000,
     input_ea: Math.round(ea), ok_ea: Math.round(ok), ng_dau_than_ea: Math.round(n1), ng_lan_ea: Math.round(n2), ng_khac_ea: Math.round(n3),
     ng_khac_note: chu(d.ng_khac_note, 255), note: chu(d.note, 500), done: lai || d.done === true, fifo_override: qua && !lai, fifo_note: lyDo,
-    chay_lai: lai, gio_truoc: truoc, nguoi_vh: d.nguoi_vh === undefined ? undefined : chu(d.nguoi_vh, 64), lot_xm: d.lot_xm ? chuanLot(chu(d.lot_xm, 20)) : undefined } };
+    chay_lai: lai, gio_truoc: truoc, nguoi_vh: d.nguoi_vh === undefined ? undefined : chu(d.nguoi_vh, 64), lot_xm: d.lot_xm ? chuanLot(chu(d.lot_xm, 20)) : undefined,
+    con_kg: typeof d.con_kg === 'number' && Number.isFinite(d.con_kg) ? Math.round(d.con_kg * 1000) / 1000 : undefined } };
 }
 
 // ─────────── HÀNG CONG (anh Hữu 26/12/2026) — cùng luật với st_cong.kiem_va_ghi bên app chính ───────────

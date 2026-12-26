@@ -8,7 +8,7 @@ import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OS
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
-import { chuanLot, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
+import { chuanLot, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, soEa, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
 
 type O = { ngay: string; may: string; nguoi: string; tu: string; den: string; kg: string; ea: string; ngDau: string; ngLan: string; ngKhac: string; ngGhi: string; ok: string; ghi: string;
   xong: boolean; qua: boolean; lyDo: string; quaNgay: boolean; truoc: Dong[]; vh: string | null; xm: string };   // vh null = chủ tài khoản · xm = LOT xi mạ trên tem (hàng 89)
@@ -39,7 +39,15 @@ export default function StNhapView() {
   useEffect(() => { datDangNhapDo('st-nhap', !!goc); return () => datDangNhapDo('st-nhap', false); }, [goc]);
 
   const lamLai = () => { setGoc(null); setKq(null); setO(trong()); setLotText(''); };
-  const choCuaLot = (lot: string) => cho.filter((x) => x.viec === 'them' && x.data.lot_no === lot && !x.data.chay_lai);
+  const choCuaLot = (lot: string, inputId?: number) => cho.filter((x) => x.viec === 'them' && x.data.lot_no === lot && !x.data.chay_lai && x.id !== goc?.uid && (inputId === undefined || x.data.input_id === inputId));
+  /** Tra LOT, tính cả phiếu Hoàn thành vừa lưu mà app chính chưa nhận — theo từng lần lựa: chờ phiếu lần 1 không chặn lần 2. */
+  function tra(d: NonNullable<typeof dl>, text: string): KqTra {
+    const k = d.tra(text);
+    if (!k.ok) return k;
+    const xong = (i: number) => choCuaLot(k.x.lot, i).some((c) => c.data.done), lan1 = k.lan1 && !xong(k.lan1.inputId) ? k.lan1 : undefined;
+    if (!xong(k.x.inputId)) return { ...k, lan1 };
+    return lan1 ? { ...k, x: lan1, lan1: undefined, duocLai: false } : { ok: false, lot: k.x.lot, loi: 'LOT đã sort xong, phiếu đang chờ app chính nhận', lichSu: [] };
+  }
 
   /** LOT xi mạ đã nối của LOT 89: theo app chính, hoặc phiếu vừa lưu app chính chưa nhận. */
   const noiCua = (lot: string) => dl?.d.noi?.[lot]?.[0] || choCuaLot(lot).find((c) => c.data.lot_xm)?.data.lot_xm || '';
@@ -49,15 +57,14 @@ export default function StNhapView() {
     if (goc && noi?.[1].some((u) => u[0] === xm)) { setErr(''); setO((v) => ({ ...v, xm })); return; }
     setLotText(text); setErr(''); setMsg('');
     if (chuanLot(text).length !== 10 || !dl) { setKq(null); setGoc(null); return; }
-    let k = dl.tra(text);
-    if (k.ok && choCuaLot(k.x.lot).some((c) => c.data.done)) k = { ok: false, lot: k.x.lot, loi: 'LOT đã sort xong, phiếu đang chờ app chính nhận', lichSu: [] };
+    const k = tra(dl, text);
     setKq(k);
     if (!k.ok) { setGoc(null); return; }
     if (k.lan1) { setGoc(null); return; }            // phải chọn lần 1 hay lần 2 trước
     moLot(k.x);
   }
   function moLot(x: LotInfo) {
-    const kgCho = choCuaLot(x.lot).reduce((s, p) => s + p.data.input_kg, 0);         // phiếu vừa lưu, app chính chưa ghi
+    const kgCho = choCuaLot(x.lot, x.inputId).reduce((s, p) => s + p.data.input_kg, 0);         // phiếu vừa lưu, app chính chưa ghi
     const kg = Math.max(Math.round((x.conKg - kgCho) * 1000) / 1000, 0), ea = kgCho && x.conKg ? Math.round((x.conEa * kg) / x.conKg) : x.conEa;
     setGoc({ inputId: x.inputId, lot: x.lot, ma: x.ma, lan: x.lan, phieu: null, thay: null, uid: crypto.randomUUID(), lai: false });
     setO({ ...trong(), kg: String(kg), ea: String(ea), ok: String(ea), xm: noiCua(x.lot) });
@@ -75,7 +82,7 @@ export default function StNhapView() {
   // LOT đang mở mà app chính vừa ghi phiếu → tính lại theo danh sách mới nhất, không giữ số lúc quét
   const kq = ((): KqTra | null => {
     if (!kqQuet?.ok || !dl) return kqQuet;
-    const k = dl.tra(kqQuet.x.lot);
+    const k = goc?.lai ? dl.tra(kqQuet.x.lot) : tra(dl, kqQuet.x.lot);
     return k.ok && k.x.inputId !== kqQuet.x.inputId ? { ok: false, lot: k.x.lot, loi: 'LOT vừa đổi ở app chính, quét lại', lichSu: [] } : k;
   })();
   const lan1 = kq?.ok ? kq.lan1 : undefined;       // LOT 86A đã Coating mà chưa có phiếu lần 1
@@ -83,8 +90,8 @@ export default function StNhapView() {
   const noi = goc && !goc.lai ? dl?.d.noi?.[goc.lot] : undefined;                // chỉ LOT 89 lựa lần 2
   const hienLai = goc?.lai || (!goc?.phieu && !!kq && (kq.ok ? kq.duocLai : !!kq.lai));
   const dongLot = goc ? dl?.theoId.get(goc.inputId) : undefined;                 // kg / ea gốc của LOT để đổi kg → EA
-  const tongNg = (v: O) => so(v.ngDau) + so(v.ngLan) + so(v.ngKhac);
-  const tinhOk = (v: O): O => (v.ea.trim() === '' ? v : { ...v, ok: String(Math.max(so(v.ea) - tongNg(v), 0)) });
+  const tongNg = (v: O) => soEa(v.ngDau) + soEa(v.ngLan) + soEa(v.ngKhac);
+  const tinhOk = (v: O): O => (v.ea.trim() === '' ? v : { ...v, ok: String(Math.max(soEa(v.ea) - tongNg(v), 0)) });
   const doiKg = (s: string) => setO((v) => { const kg = so(s); return tinhOk({ ...v, kg: s, ea: dongLot && dongLot[8] > 0 && s.trim() !== '' && Number.isFinite(kg) ? String(Math.round((dongLot[9] * kg) / dongLot[8])) : v.ea }); });
   const doi = (k: keyof O, tinh = false) => (e: { target: { value: string } }) => { setErr(''); setO((v) => (tinh ? tinhOk({ ...v, [k]: e.target.value }) : { ...v, [k]: e.target.value })); };
   const fifo = goc && !goc.phieu && !goc.lai && x ? x.fifo.filter((f) => !choCuaLot(chuanLot(f.lot)).some((c) => c.data.done)) : [];
@@ -116,7 +123,7 @@ export default function StNhapView() {
 
   function duLieu(g: Goc, v: O): Partial<NhapData> {
     return { input_id: g.inputId, lot_no: g.lot, entry_no: g.phieu?.so, gdcode: g.ma, pass_no: g.lan, sort_date: v.ngay, machine_id: Number(v.may), start_time: v.tu, end_time: v.den,
-      operator_count: so(v.nguoi) || 1, input_kg: so(v.kg), input_ea: so(v.ea), ok_ea: v.ok.trim() === '' ? undefined : so(v.ok), ng_dau_than_ea: so(v.ngDau), ng_lan_ea: so(v.ngLan), ng_khac_ea: so(v.ngKhac),
+      operator_count: so(v.nguoi) || 1, input_kg: so(v.kg), input_ea: soEa(v.ea), ok_ea: v.ok.trim() === '' ? undefined : soEa(v.ok), ng_dau_than_ea: soEa(v.ngDau), ng_lan_ea: soEa(v.ngLan), ng_khac_ea: soEa(v.ngKhac),
       ng_khac_note: v.ngGhi, note: v.ghi, done: v.xong, fifo_override: fifo.length > 0 && v.qua, fifo_note: v.lyDo,
       chay_lai: g.lai, gio_truoc: truocCua(v), nguoi_vh: v.vh ?? toi, lot_xm: !g.lai && dl?.d.noi?.[g.lot] ? v.xm : undefined };
   }
@@ -131,12 +138,13 @@ export default function StNhapView() {
     if (noi && d.lot_xm === goc.lot) return setErr('Đây là LOT 89, hãy chọn LOT xi mạ trên tem');
     if (fifo.length && !d.fifo_override) return setErr('FIFO NAMI: phải xác nhận cho qua và ghi lý do');
     if (!goc.phieu && !goc.lai && x) {
-      const con = x.conKg - choCuaLot(x.lot).reduce((s, p) => s + p.data.input_kg, 0);
+      const con = x.conKg - choCuaLot(x.lot, x.inputId).reduce((s, p) => s + p.data.input_kg, 0);
+      d.con_kg = Math.round(con * 1000) / 1000;    // app chính so lại: máy khác vừa nhập LOT này thì từ chối, không cộng dư
       if (d.input_kg > con + 0.05 && !confirm(`Trọng lượng sort lớn hơn số còn chờ của LOT: ${nf(d.input_kg, 1)} > ${nf(Math.max(con, 0), 1)} Kg. Vẫn lưu?`)) return;
     }
     if (!goc.lai && !d.done && dongLot && dongLot[8] > 0) {      // bỏ tích Hoàn thành thì phải còn kg chưa lựa
       const con = goc.phieu ? dongLot[8] - dl!.phieu.filter((p) => p.inputId === goc.inputId && !p.lai && p.id !== goc.phieu!.id).reduce((s, p) => s + p.kg, 0)
-        : (x?.conKg ?? 0) - choCuaLot(goc.lot).reduce((s, p) => s + p.data.input_kg, 0);
+        : (x?.conKg ?? 0) - choCuaLot(goc.lot, goc.inputId).reduce((s, p) => s + p.data.input_kg, 0);
       if (d.input_kg >= con - 0.0005) return setErr(`LOT còn hàng chưa lựa thì Trọng lượng sort phải nhỏ hơn số còn chờ (${nf(Math.max(con, 0), 1)} Kg)`);
     }
     const g = goc;
@@ -157,18 +165,22 @@ export default function StNhapView() {
   function suaLai(c: Op) {
     const d = c.data, p = c.viec === 'sua' ? dl?.phieu.find((y) => y.id === c.entry_id) ?? null : null;
     if (c.viec === 'sua' && !p) return setErr('Phiếu này không còn ở app chính, bấm Bỏ');
+    if (p && p.ver !== c.base_ver) {                // nơi khác đã sửa: mở theo số mới nhất, không đè bằng số cũ
+      moForm({ inputId: p.inputId, lot: p.lot, ma: p.ma, lan: p.lan, phieu: p, thay: c.id, uid: crypto.randomUUID(), lai: p.lai }, tuPhieu(p));
+      return setErr('Phiếu đã được sửa ở nơi khác. Đây là số mới nhất, sửa lại chỗ cần rồi lưu');
+    }
     moForm({ inputId: d.input_id, lot: d.lot_no, ma: d.gdcode, lan: d.pass_no, phieu: p, thay: c.id, uid: crypto.randomUUID(), lai: !!d.chay_lai },
       { ngay: d.sort_date, may: String(d.machine_id), nguoi: String(d.operator_count), tu: d.start_time, den: d.end_time, kg: d.input_kg || !d.chay_lai ? String(d.input_kg) : '', ea: String(d.input_ea), ngDau: String(d.ng_dau_than_ea), ngLan: String(d.ng_lan_ea),
         ngKhac: String(d.ng_khac_ea), ngGhi: d.ng_khac_note, ok: String(d.ok_ea), ghi: d.note, xong: d.done, qua: d.fifo_override, lyDo: d.fifo_note,
         quaNgay: !!d.gio_truoc?.length, truoc: (d.gio_truoc ?? []).map(([z, a, b]) => ({ d: z, a, b, tayD: true, tayA: true })), vh: d.nguoi_vh ?? '', xm: d.lot_xm || (dl?.d.noi?.[d.lot_no]?.[0] ?? '') });
-    if (!p && dl) { const k = dl.tra(d.lot_no); setKq(k); if (k.ok && !d.chay_lai) { const y = k.lan1?.inputId === d.input_id ? k.lan1 : k.x; setGoc((g) => g && { ...g, inputId: y.inputId, lan: y.lan }); } }
+    if (!p && dl) { const k = d.chay_lai ? dl.tra(d.lot_no) : tra(dl, d.lot_no); setKq(k); if (k.ok && !d.chay_lai) { const y = k.lan1?.inputId === d.input_id ? k.lan1 : k.x; setGoc((g) => g && { ...g, inputId: y.inputId, lan: y.lan }); } }
   }
   function xoa(p: Phieu) {
     if (!confirm(p.lai ? `Xoá phiếu chạy lại ${p.so}?` : `Xoá phiếu ${p.so}? LOT sẽ trở lại hàng chờ.`)) return;
     const uid = crypto.randomUUID(), g: Goc = { inputId: p.inputId, lot: p.lot, ma: p.ma, lan: p.lan, phieu: p, thay: null, uid, lai: p.lai };
     const v = tuPhieu(p);
     void lam(async () => {
-      await gui({ id: uid, viec: 'xoa', entry_id: p.id, base_ver: p.ver, data: { ...duLieu(g, { ...v, may: v.may || '1' }), fifo_override: false } }, uid);
+      await gui({ id: uid, viec: 'xoa', entry_id: p.id, base_ver: p.ver, data: { ...duLieu(g, { ...v, may: v.may || '1', ea: p.ea > 0 ? v.ea : '1', ...(p.ea > 0 ? {} : { ok: '1', ngDau: '', ngLan: '', ngKhac: '' }) }), fifo_override: false } }, uid);
       if (goc?.phieu?.id === p.id) lamLai();
       return `Đã gửi lệnh xoá ${p.so}, app chính nhận trong khoảng 1 phút`;
     });

@@ -21,6 +21,7 @@ import StChoView from './StChoView';
 import NvlCanhBaoCard from './NvlCanhBaoCard';
 import DateButton from './DateButton';
 import { chanNeuChuaLuu } from '@/lib/nvl-slips';
+import { choRoiSorting } from '@/lib/dang-nhap-do';
 import { REMIND_DEADLINE, isoVN, remindDue } from '@/lib/stop-carry-shared';
 
 // Nhắc tổ trưởng RL kiểm tra máy dừng (anh Hữu 06/11/2026): đã mở tab Máy dừng hôm nay
@@ -248,7 +249,7 @@ export default function RegisterLayout({
                 aria-selected={muc === m.key}
                 onClick={() => {
                   if (m.key === muc) return;
-                  if (!chanNeuChuaLuu(khoChuaLuu)) return;
+                  if (!chanNeuChuaLuu(khoChuaLuu) || !choRoiSorting()) return;
                   setMuc(m.key);
                   setActiveTab(m.tabs[0].key);
                 }}
@@ -270,7 +271,7 @@ export default function RegisterLayout({
                 aria-pressed={activeTab === t.key}
                 onClick={() => {
                   if (t.key === activeTab) return;
-                  if (!chanNeuChuaLuu(khoChuaLuu)) return;
+                  if (!chanNeuChuaLuu(khoChuaLuu) || !choRoiSorting()) return;
                   setActiveTab(t.key);
                 }}
                 className={`min-h-[44px] px-1 py-1 rounded-lg text-[13px] leading-tight text-center [text-wrap:balance] font-semibold transition border ${
