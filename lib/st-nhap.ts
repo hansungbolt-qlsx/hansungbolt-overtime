@@ -27,8 +27,9 @@ type LotRow = [number, string, number, number, string, string, string, string, n
 type TtRow = [number, number, string, number, number, number, number, number, number]; // id, xong, đã sang CĐ sau, đã kg, đã ea, số phiếu, còn kg, còn ea, đang chờ
 export type TepLot = { items: Item[]; nguon: Record<string, string>; may: [number, string, string, number][]; rpm: [number, number, string, number][]; lots: LotRow[] };
 /** ng / cong / noi: chỉ có khi app chính đã lên bản 26/12/2026. */
-export type TepDong = { tt: TtRow[]; phieu: DongPhieu[]; ng?: string[]; cong?: { ton: TonCong[]; phieu: DongCong[] }; noi?: Record<string, Noi89> };
-/** LOT 89 → LOT xi mạ đã nối + gợi ý [LOT, EA, ngày về YYYYMMDD, khớp số lượng, đã nối đủ]. Lựa lần 2 bắt buộc chọn theo tem mới lưu được. */
+export type TepDong = { tt: TtRow[]; phieu: DongPhieu[]; ng?: string[]; cong?: { ton: TonCong[]; phieu: DongCong[] }; noi?: Record<string, Noi89>; muon?: [number, number][] };
+/** muon: LOT lần 1 đã Coating mà chưa có phiếu lựa [id, kg chưa có phiếu] → vẫn nhập được phiếu lần 1 muộn (st_core.lan_1_muon).
+ *  LOT 89 → LOT xi mạ đã nối + gợi ý [LOT, EA, ngày về YYYYMMDD, khớp số lượng, đã nối đủ]. Lựa lần 2 bắt buộc chọn theo tem mới lưu được. */
 export type Noi89 = [string, [string, number, string, number, number][]];
 export type TonCong = [string, string, number, number | null, string];           // mã, tên, chờ ép kg, EA, ngày ép cuối
 type DongCong = [number, string, string, LoaiCong, string, string, number | null, string, string, number, number, number, string, string, number];
@@ -40,7 +41,8 @@ export type LotInfo = {
   conKg: number; conEa: number; lichSu: Phieu[]; fifo: { lot: string; ngay: string; kg: number }[];
 };
 /** duocLai / lai: LOT đã rời hàng chờ / đã lựa xong → nhập được phiếu CHẠY LẠI (lai = lần lựa mà phiếu gắn vào). */
-export type KqTra = { ok: true; x: LotInfo; duocLai: boolean } | { ok: false; lot: string; loi: string; lichSu: Phieu[]; lai?: LotInfo };
+/** lan1: LOT 86A đã Coating mà chưa có phiếu lần 1 → phải hỏi đang nhập lần 1 hay lần 2. */
+export type KqTra = { ok: true; x: LotInfo; duocLai: boolean; lan1?: LotInfo } | { ok: false; lot: string; loi: string; lichSu: Phieu[]; lai?: LotInfo };
 
 export const chuanLot = (s: string) => (s || '').replace(/\D/g, '').slice(0, 10);
 
@@ -56,6 +58,7 @@ export class DuLieuSt {
   readonly tt = new Map<number, TtRow>();
   readonly phieu: Phieu[];
   readonly cong: PhieuCong[];
+  private readonly muon: Map<number, number>;
   private readonly rpmMap = new Map<string, number>();
   constructor(readonly l: TepLot, readonly d: TepDong) {
     for (const x of l.lots) {
@@ -64,6 +67,7 @@ export class DuLieuSt {
       if (c) c.push(x); else this.theoLot.set(x[1], [x]);
     }
     for (const t of d.tt) this.tt.set(t[0], t);
+    this.muon = new Map(d.muon ?? []);
     this.phieu = d.phieu.map(docPhieu);
     this.cong = (d.cong?.phieu ?? []).map(([id, so, ngay, loai, ma, lot, may, tu, den, ok, cong, ep, vh, ghi, ver]) => ({ id, so, ngay, loai, ma, lot, may, tu, den, ok, cong, ep, vh, ghi, ver }));
     for (const [i, lan, nhom, rpm] of l.rpm) this.rpmMap.set(`${l.items[i][0]}|${lan}|${nhom}`, rpm);
@@ -89,6 +93,9 @@ export class DuLieuSt {
       return { ok: false, lot, loi: 'Mã hàng của LOT này đã đăng ký Không cần lựa (trang Mã sản phẩm Sorting)', lichSu: this.lichSu(ids) };
     }
     const x = cac.find((y) => !y[10] && !this.tt.get(y[0])?.[1]);
+    const m = cac.find((y) => this.muon.has(y[0])), kgM = m ? this.muon.get(m[0])! : 0;
+    const lan1 = m && { ...this.thongTin(m), conKg: kgM, conEa: m[8] ? Math.round((m[9] * kgM) / m[8]) : 0 };
+    if (!x && lan1) return { ok: true, duocLai: false, x: lan1 };
     if (!x) {
       const y = cac.find((z) => !z[10]) ?? cac[0], cuoi = cac.filter((z) => !z[10]).at(-1);
       return { ok: false, lai: cuoi && this.thongTin(cuoi), lot, loi: y[10] ? 'ERP đã xoá LOT này' : this.tt.get(y[0])?.[2] || 'LOT đã sort xong', lichSu: this.lichSu(ids) };
@@ -97,7 +104,7 @@ export class DuLieuSt {
     const fifo = it[6] ? this.l.lots.filter((y) => y[3] === x[3] && y[2] === x[2] && this.tt.get(y[0])?.[8]
       && (y[7] < x[7] || (y[7] === x[7] && y[1] < x[1]))).sort((a, b) => (a[7] + a[1] < b[7] + b[1] ? -1 : 1))
       .map((y) => ({ lot: `${y[1].slice(0, 6)}-${y[1].slice(6)}`, ngay: y[7].split('-').reverse().join('/'), kg: this.tt.get(y[0])![6] })) : [];
-    return { ok: true, duocLai: !this.tt.get(x[0])?.[8], x: { ...this.thongTin(x), fifo } };
+    return { ok: true, duocLai: !this.tt.get(x[0])?.[8], x: { ...this.thongTin(x), fifo }, lan1 };
   }
 
   private thongTin(x: LotRow): LotInfo {

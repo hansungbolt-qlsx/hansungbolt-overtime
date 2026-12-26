@@ -53,7 +53,11 @@ export default function StNhapView() {
     if (k.ok && choCuaLot(k.x.lot).some((c) => c.data.done)) k = { ok: false, lot: k.x.lot, loi: 'LOT đã sort xong, phiếu đang chờ app chính nhận', lichSu: [] };
     setKq(k);
     if (!k.ok) { setGoc(null); return; }
-    const x = k.x, kgCho = choCuaLot(x.lot).reduce((s, p) => s + p.data.input_kg, 0);         // phiếu vừa lưu, app chính chưa ghi
+    if (k.lan1) { setGoc(null); return; }            // phải chọn lần 1 hay lần 2 trước
+    moLot(k.x);
+  }
+  function moLot(x: LotInfo) {
+    const kgCho = choCuaLot(x.lot).reduce((s, p) => s + p.data.input_kg, 0);         // phiếu vừa lưu, app chính chưa ghi
     const kg = Math.max(Math.round((x.conKg - kgCho) * 1000) / 1000, 0), ea = kgCho && x.conKg ? Math.round((x.conEa * kg) / x.conKg) : x.conEa;
     setGoc({ inputId: x.inputId, lot: x.lot, ma: x.ma, lan: x.lan, phieu: null, thay: null, uid: crypto.randomUUID(), lai: false });
     setO({ ...trong(), kg: String(kg), ea: String(ea), ok: String(ea), xm: noiCua(x.lot) });
@@ -74,7 +78,8 @@ export default function StNhapView() {
     const k = dl.tra(kqQuet.x.lot);
     return k.ok && k.x.inputId !== kqQuet.x.inputId ? { ok: false, lot: k.x.lot, loi: 'LOT vừa đổi ở app chính, quét lại', lichSu: [] } : k;
   })();
-  const x: LotInfo | null = kq?.ok ? kq.x : (goc?.lai && kq?.lai) || null;
+  const lan1 = kq?.ok ? kq.lan1 : undefined;       // LOT 86A đã Coating mà chưa có phiếu lần 1
+  const x: LotInfo | null = kq?.ok ? (!lan1 ? kq.x : !goc ? null : goc.inputId === lan1.inputId ? lan1 : kq.x) : (goc?.lai && kq?.lai) || null;
   const noi = goc && !goc.lai ? dl?.d.noi?.[goc.lot] : undefined;                // chỉ LOT 89 lựa lần 2
   const hienLai = goc?.lai || (!goc?.phieu && !!kq && (kq.ok ? kq.duocLai : !!kq.lai));
   const dongLot = goc ? dl?.theoId.get(goc.inputId) : undefined;                 // kg / ea gốc của LOT để đổi kg → EA
@@ -129,6 +134,11 @@ export default function StNhapView() {
       const con = x.conKg - choCuaLot(x.lot).reduce((s, p) => s + p.data.input_kg, 0);
       if (d.input_kg > con + 0.05 && !confirm(`Trọng lượng sort lớn hơn số còn chờ của LOT: ${nf(d.input_kg, 1)} > ${nf(Math.max(con, 0), 1)} Kg. Vẫn lưu?`)) return;
     }
+    if (!goc.lai && !d.done && dongLot && dongLot[8] > 0) {      // bỏ tích Hoàn thành thì phải còn kg chưa lựa
+      const con = goc.phieu ? dongLot[8] - dl!.phieu.filter((p) => p.inputId === goc.inputId && !p.lai && p.id !== goc.phieu!.id).reduce((s, p) => s + p.kg, 0)
+        : (x?.conKg ?? 0) - choCuaLot(goc.lot).reduce((s, p) => s + p.data.input_kg, 0);
+      if (d.input_kg >= con - 0.0005) return setErr(`LOT còn hàng chưa lựa thì Trọng lượng sort phải nhỏ hơn số còn chờ (${nf(Math.max(con, 0), 1)} Kg)`);
+    }
     const g = goc;
     void lam(async () => {
       await gui({ id: g.uid, viec: g.phieu ? 'sua' : 'them', entry_id: g.phieu?.id, base_ver: g.phieu?.ver, data: d, thay: g.thay ?? undefined }, g.uid);
@@ -151,7 +161,7 @@ export default function StNhapView() {
       { ngay: d.sort_date, may: String(d.machine_id), nguoi: String(d.operator_count), tu: d.start_time, den: d.end_time, kg: d.input_kg || !d.chay_lai ? String(d.input_kg) : '', ea: String(d.input_ea), ngDau: String(d.ng_dau_than_ea), ngLan: String(d.ng_lan_ea),
         ngKhac: String(d.ng_khac_ea), ngGhi: d.ng_khac_note, ok: String(d.ok_ea), ghi: d.note, xong: d.done, qua: d.fifo_override, lyDo: d.fifo_note,
         quaNgay: !!d.gio_truoc?.length, truoc: (d.gio_truoc ?? []).map(([z, a, b]) => ({ d: z, a, b, tayD: true, tayA: true })), vh: d.nguoi_vh ?? '', xm: d.lot_xm || (dl?.d.noi?.[d.lot_no]?.[0] ?? '') });
-    if (!p && dl) { const k = dl.tra(d.lot_no); setKq(k); if (k.ok && !d.chay_lai) setGoc((g) => g && { ...g, inputId: k.x.inputId, lan: k.x.lan }); }
+    if (!p && dl) { const k = dl.tra(d.lot_no); setKq(k); if (k.ok && !d.chay_lai) { const y = k.lan1?.inputId === d.input_id ? k.lan1 : k.x; setGoc((g) => g && { ...g, inputId: y.inputId, lan: y.lan }); } }
   }
   function xoa(p: Phieu) {
     if (!confirm(p.lai ? `Xoá phiếu chạy lại ${p.so}?` : `Xoá phiếu ${p.so}? LOT sẽ trở lại hàng chờ.`)) return;
@@ -197,6 +207,14 @@ export default function StNhapView() {
           <div className="text-sm rounded-md border bg-red-50 border-red-300 text-red-800 px-3 py-2">
             <div className="font-bold">⚠ {kq.lot && `${lotHien(kq.lot)}: `}{kq.loi}</div>
             {kq.lichSu.map(dongCu)}
+          </div>
+        )}
+        {lan1 && kq?.ok && !goc?.lai && (
+          <div className="text-sm rounded-md border-2 border-amber-400 bg-amber-50 text-amber-950 px-3 py-2 space-y-2">
+            <div className="font-bold">{lotHien(lan1.lot)}: đã Coating nhưng chưa có phiếu lựa lần 1. Đang nhập phiếu nào?</div>
+            {([[lan1, 'Lựa lần 1 (trước Coating)'], [kq.x, 'Lựa lần 2 (sau Coating)']] as const).map(([y, ten]) => (
+              <label key={y.inputId} className="flex items-center gap-3 rounded-lg border border-gray-300 bg-white px-3 py-2.5 font-bold">
+                <input type="radio" name="lan" checked={goc?.inputId === y.inputId} onChange={() => { setErr(''); moLot(y); }} className="w-6 h-6 shrink-0" />{ten}</label>))}
           </div>
         )}
         {hienLai && (
