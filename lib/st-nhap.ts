@@ -10,7 +10,7 @@ export type Phieu = {
 };
 /** LOT qua ngày: 1 dòng = phần lựa của 1 ngày trước ngày sort: [ngày, bắt đầu, kết thúc]. */
 export type Truoc = [string, string, string];
-/** kieu của lệnh: không có = phiếu Sorting · 'cong' = phiếu hàng cong · 'gui89' = quét LOT xi mạ gửi VVN (anh Hữu 26/12/2026). */
+/** kieu của lệnh: không có = phiếu Sorting · 'cong' = phiếu hàng cong (anh Hữu 26/12/2026). */
 export type Op<D = NhapData> = {
   id: string; viec: 'them' | 'sua' | 'xoa'; entry_id: number | null; base_ver: number | null; data: D;
   status: 'cho' | 'dang' | 'xong' | 'loi' | 'bo'; loi: string | null; entry_no: string | null; created_by_name: string | null; created_at: string;
@@ -20,14 +20,16 @@ export type NhapData = {
   input_id: number; lot_no: string; entry_no?: string; gdcode: string; pass_no: number; sort_date: string; machine_id: number; start_time: string; end_time: string;
   operator_count: number; input_kg: number; input_ea: number; ok_ea: number; ng_dau_than_ea: number; ng_lan_ea: number; ng_khac_ea: number;
   ng_khac_note: string; note: string; done: boolean; fifo_override: boolean; fifo_note: string;
-  chay_lai: boolean; gio_truoc: Truoc[]; nguoi_vh?: string; kieu?: undefined;
+  chay_lai: boolean; gio_truoc: Truoc[]; nguoi_vh?: string; lot_xm?: string; kieu?: undefined;
 };
 type Item = [string, string, string, string, string, string, number, number];      // mã, tên, quy cách, nhóm, Part No, khách, NAMI, không cần lựa
 type LotRow = [number, string, number, number, string, string, string, string, number, number, number]; // id, lot, lần, mã, nguồn, NCC, chỉ thị, ngày về, kg, ea, ERP đã xoá
 type TtRow = [number, number, string, number, number, number, number, number, number]; // id, xong, đã sang CĐ sau, đã kg, đã ea, số phiếu, còn kg, còn ea, đang chờ
 export type TepLot = { items: Item[]; nguon: Record<string, string>; may: [number, string, string, number][]; rpm: [number, number, string, number][]; lots: LotRow[] };
-/** ng / cong / gui: chỉ có khi app chính đã lên bản 26/12/2026. */
-export type TepDong = { tt: TtRow[]; phieu: DongPhieu[]; ng?: string[]; cong?: { ton: TonCong[]; phieu: DongCong[] }; gui?: { ma: string[]; da: [number, string, string, string, string][] } };
+/** ng / cong / noi: chỉ có khi app chính đã lên bản 26/12/2026. */
+export type TepDong = { tt: TtRow[]; phieu: DongPhieu[]; ng?: string[]; cong?: { ton: TonCong[]; phieu: DongCong[] }; noi?: Record<string, Noi89> };
+/** LOT 89 → LOT xi mạ đã nối + gợi ý [LOT, EA, ngày về YYYYMMDD, khớp số lượng, đã nối đủ]. Lựa lần 2 bắt buộc chọn theo tem mới lưu được. */
+export type Noi89 = [string, [string, number, string, number, number][]];
 export type TonCong = [string, string, number, number | null, string];           // mã, tên, chờ ép kg, EA, ngày ép cuối
 type DongCong = [number, string, string, LoaiCong, string, string, number | null, string, string, number, number, number, string, string, number];
 type DongPhieu = (string | number | null | Truoc[])[];
@@ -164,7 +166,7 @@ export function kiemNhap(d: Partial<NhapData> | null | undefined): { data?: Nhap
     sort_date: ngay, machine_id: may, start_time: tu, end_time: den, operator_count: Math.max(Math.trunc(ng), 1), input_kg: Math.round(kg * 1000) / 1000,
     input_ea: Math.round(ea), ok_ea: Math.round(ok), ng_dau_than_ea: Math.round(n1), ng_lan_ea: Math.round(n2), ng_khac_ea: Math.round(n3),
     ng_khac_note: chu(d.ng_khac_note, 255), note: chu(d.note, 500), done: lai || d.done === true, fifo_override: qua && !lai, fifo_note: lyDo,
-    chay_lai: lai, gio_truoc: truoc, nguoi_vh: d.nguoi_vh === undefined ? undefined : chu(d.nguoi_vh, 64) } };
+    chay_lai: lai, gio_truoc: truoc, nguoi_vh: d.nguoi_vh === undefined ? undefined : chu(d.nguoi_vh, 64), lot_xm: d.lot_xm ? chuanLot(chu(d.lot_xm, 20)) : undefined } };
 }
 
 // ─────────── HÀNG CONG (anh Hữu 26/12/2026) — cùng luật với st_cong.kiem_va_ghi bên app chính ───────────
@@ -173,7 +175,6 @@ export const TEN_CONG: Record<LoaiCong, string> = { CHAY_LAI: 'Cong chạy lại
 export type PhieuCong = { id: number; so: string; ngay: string; loai: LoaiCong; ma: string; lot: string; may: number | null; tu: string; den: string; ok: number; cong: number; ep: number; vh: string; ghi: string; ver: number };
 export type CongData = { kieu: 'cong'; entry_no?: string; loai: LoaiCong; gdcode: string; ngay: string; lot_no: string; machine_id: number | null; start_time: string; end_time: string;
   ok_ea: number; cong_kg: number; ep_kg: number; nguoi_vh: string; note: string };
-export type GuiData = { kieu: 'gui89'; lot_no: string; gdcode: string };
 
 /** LOT tự tạo kế tiếp của ngày (như st_cong.lot_goi_y): YYMMDD + 0901, 0902… lots = LOT đã dùng, kể cả phiếu app chính chưa nhận. */
 export function lotCongMoi(ngay: string, lots: string[]): string {
@@ -209,8 +210,4 @@ export function kiemCong(d: Partial<CongData> | null | undefined): { data?: Cong
   }
   return { data: { kieu: 'cong', entry_no: chu(d.entry_no, 24) || undefined, loai, gdcode, ngay, lot_no: lot, machine_id: may, start_time: tu, end_time: den,
     ok_ea: ok, cong_kg: Math.round(cong * 1000) / 1000, ep_kg: Math.round(ep * 1000) / 1000, nguoi_vh: chu(d.nguoi_vh, 64), note: chu(d.note, 300) } };
-}
-export function kiemGui(d: Partial<GuiData> | null | undefined): { data?: GuiData; loi?: string } {
-  const lot = chuanLot(String(d?.lot_no ?? ''));
-  return lot.length === 10 ? { data: { kieu: 'gui89', lot_no: lot, gdcode: String(d?.gdcode ?? '').trim().slice(0, 32) } } : { loi: 'Chưa quét LOT' };
 }

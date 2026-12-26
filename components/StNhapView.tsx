@@ -2,14 +2,16 @@
 
 // ĐĂNG KÝ NHẬP HÀNG ĐÃ SORTING trên điện thoại (anh Hữu 25/12/2026) — cùng ô nhập, cùng cách tính, cùng cảnh báo với app chính
 // (app/templates/sorting/nhap/nhap.html). Lưu → app chính lấy trong khoảng 1 phút, ghi phiếu, trả số phiếu hoặc lý do từ chối.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
+import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip } from './StChung';
+import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
-import { DuLieuSt, chuanLot, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, type KqTra, type LotInfo, type NhapData, type Op, type Phieu, type TepDong, type TepLot } from '@/lib/st-nhap';
+import { chuanLot, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
 
 type O = { ngay: string; may: string; nguoi: string; tu: string; den: string; kg: string; ea: string; ngDau: string; ngLan: string; ngKhac: string; ngGhi: string; ok: string; ghi: string;
-  xong: boolean; qua: boolean; lyDo: string; quaNgay: boolean; truoc: Dong[] };
+  xong: boolean; qua: boolean; lyDo: string; quaNgay: boolean; truoc: Dong[]; vh: string | null; xm: string };   // vh null = chủ tài khoản · xm = LOT xi mạ trên tem (hàng 89)
 /** 1 ngày trước của LOT qua ngày. tayD / tayA = người dùng đã tự sửa → không gợi ý đè. */
 type Dong = { d: string; a: string; b: string; tayD?: boolean; tayA?: boolean };
 /** Đang nhập mới (sua = null), sửa phiếu đã vào app chính, hoặc sửa lại lệnh bị từ chối (thay). */
@@ -18,75 +20,33 @@ const nf = (v: number, d = 0) => v.toLocaleString('en-US', { maximumFractionDigi
 const so = (s: string) => (s.trim() === '' ? 0 : Number(s.trim().replace(',', '.')));
 const homNay = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 const ngayVn = (s: string) => s.split('-').reverse().join('/');
-const trong = (): O => ({ ngay: homNay(), may: '', nguoi: '1', tu: '', den: '', kg: '', ea: '', ngDau: '0', ngLan: '0', ngKhac: '0', ngGhi: '', ok: '', ghi: '', xong: true, qua: false, lyDo: '', quaNgay: false, truoc: [] });
+const trong = (): O => ({ ngay: homNay(), may: '', nguoi: '1', tu: '', den: '', kg: '', ea: '', ngDau: '0', ngLan: '0', ngKhac: '0', ngGhi: '', ok: '', ghi: '', xong: true, qua: false, lyDo: '', quaNgay: false, truoc: [], vh: null, xm: '' });
 const chuPhut = (p: number) => `${Math.floor(p / 60)} giờ${p % 60 ? ` ${String(p % 60).padStart(2, '0')}` : ''}`;
 /** Lượng của 1 lệnh: phiếu chạy lại tính theo EA. */
 const luong = (d: NhapData) => (d.chay_lai ? `Chạy lại ${nf(d.input_ea)} EA` : `${nf(d.input_kg, 1)} Kg`);
 const congNgay = (s: string, n: number) => new Date(Date.parse(s) + n * 86400_000).toISOString().slice(0, 10);
 
 export default function StNhapView() {
-  const [dl, setDl] = useState<DuLieuSt | null>(null);
-  const [ops, setOps] = useState<Op[]>([]);
-  const [nhip, setNhip] = useState<string | null | undefined>(undefined);
-  const [bayGio, setBayGio] = useState(() => Date.now());
+  const st = useStNhap();
+  const { dl, nhip, toi, nguoi, busy, err, setErr, msg, setMsg, load, gui, lam, bo } = st;
+  const ops = st.ops.filter((x): x is Op => !x.data.kieu);
   const [lotText, setLotText] = useState('');
   const [kqQuet, setKq] = useState<KqTra | null>(null);
   const [goc, setGoc] = useState<Goc | null>(null);
   const [o, setO] = useState<O>(trong);
   const [xemNgay, setXemNgay] = useState(homNay);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const [msg, setMsg] = useState('');
-  const tep = useRef<{ lot?: string; dong?: string; l?: TepLot; d?: TepDong }>({});
-  const vuaGui = useRef<Set<string>>(new Set());
-  const dangTai = useRef(false);
-
-  const load = useCallback(async () => {
-    if (dangTai.current) return;
-    dangTai.current = true;
-    try {
-      const r = await fetch(`/api/st-nhap?xem=${[...vuaGui.current].join(',')}`, { cache: 'no-store' });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || 'Không tải được, thử lại');
-      let doi = false;
-      for (const t of ['lot', 'dong'] as const) {
-        if (!j.ver[t] || tep.current[t] === j.ver[t]) continue;
-        const f = await fetch(`/api/st-nhap/tep?ten=${t}`, { cache: 'no-store' });
-        if (!f.ok) throw new Error('Chưa tải được danh sách LOT, thử lại');
-        const x = await f.json();
-        if (t === 'lot') tep.current.l = x.d; else tep.current.d = x.d;
-        tep.current[t] = x.ver;
-        doi = true;
-      }
-      if (doi && tep.current.l && tep.current.d) setDl(new DuLieuSt(tep.current.l, tep.current.d));
-      setOps(j.ops ?? []); setNhip(j.nhip); setBayGio(Date.now());
-      const xong = (j.xong ?? []) as Op[];
-      if (xong.length) {
-        xong.forEach((x) => vuaGui.current.delete(x.id));
-        const c = xong[xong.length - 1];
-        setMsg(`✓ App chính đã ${c.viec === 'them' ? 'nhận phiếu' : c.viec === 'sua' ? 'sửa phiếu' : 'xoá phiếu'} ${xong.map((x) => x.entry_no).join(', ')}`);
-      }
-      const tuChoi = ((j.ops ?? []) as Op[]).filter((x) => x.status === 'loi' && vuaGui.current.has(x.id));
-      if (tuChoi.length) { tuChoi.forEach((x) => vuaGui.current.delete(x.id)); setMsg(''); setErr(`App chính từ chối: ${tuChoi[0].loi}`); }
-      else setErr((e) => (e.startsWith('Không tải') || e.startsWith('Chưa tải') ? '' : e));
-    } catch (e) { setNhip((n) => n ?? null); setErr((e as Error).message || 'Không tải được, thử lại'); }
-    finally { dangTai.current = false; }
-  }, []);
   const cho = ops.filter((x) => x.status === 'cho' || x.status === 'dang');
-  const coCho = cho.length > 0;
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, coCho ? 10_000 : 120_000);
-    const f = () => { if (document.visibilityState === 'visible') void load(); };
-    document.addEventListener('visibilitychange', f);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); };
-  }, [load, coCho]);
   useEffect(() => { datDangNhapDo('st-nhap', !!goc); return () => datDangNhapDo('st-nhap', false); }, [goc]);
 
   const lamLai = () => { setGoc(null); setKq(null); setO(trong()); setLotText(''); };
   const choCuaLot = (lot: string) => cho.filter((x) => x.viec === 'them' && x.data.lot_no === lot && !x.data.chay_lai);
 
+  /** LOT xi mạ đã nối của LOT 89: theo app chính, hoặc phiếu vừa lưu app chính chưa nhận. */
+  const noiCua = (lot: string) => dl?.d.noi?.[lot]?.[0] || choCuaLot(lot).find((c) => c.data.lot_xm)?.data.lot_xm || '';
+
   function quet(text: string) {
+    const xm = chuanLot(text);                     // đang mở LOT 89 mà quét tem xi mạ trên cùng thùng → chọn LOT xi mạ
+    if (goc && noi?.[1].some((u) => u[0] === xm)) { setErr(''); setO((v) => ({ ...v, xm })); return; }
     setLotText(text); setErr(''); setMsg('');
     if (chuanLot(text).length !== 10 || !dl) { setKq(null); setGoc(null); return; }
     let k = dl.tra(text);
@@ -96,7 +56,7 @@ export default function StNhapView() {
     const x = k.x, kgCho = choCuaLot(x.lot).reduce((s, p) => s + p.data.input_kg, 0);         // phiếu vừa lưu, app chính chưa ghi
     const kg = Math.max(Math.round((x.conKg - kgCho) * 1000) / 1000, 0), ea = kgCho && x.conKg ? Math.round((x.conEa * kg) / x.conKg) : x.conEa;
     setGoc({ inputId: x.inputId, lot: x.lot, ma: x.ma, lan: x.lan, phieu: null, thay: null, uid: crypto.randomUUID(), lai: false });
-    setO({ ...trong(), kg: String(kg), ea: String(ea), ok: String(ea) });
+    setO({ ...trong(), kg: String(kg), ea: String(ea), ok: String(ea), xm: noiCua(x.lot) });
   }
 
   /** Tích / bỏ tích "Chạy lại": LOT đã lựa xong, nay lựa thêm. */
@@ -115,6 +75,7 @@ export default function StNhapView() {
     return k.ok && k.x.inputId !== kqQuet.x.inputId ? { ok: false, lot: k.x.lot, loi: 'LOT vừa đổi ở app chính, quét lại', lichSu: [] } : k;
   })();
   const x: LotInfo | null = kq?.ok ? kq.x : (goc?.lai && kq?.lai) || null;
+  const noi = goc && !goc.lai ? dl?.d.noi?.[goc.lot] : undefined;                // chỉ LOT 89 lựa lần 2
   const hienLai = goc?.lai || (!goc?.phieu && !!kq && (kq.ok ? kq.duocLai : !!kq.lai));
   const dongLot = goc ? dl?.theoId.get(goc.inputId) : undefined;                 // kg / ea gốc của LOT để đổi kg → EA
   const tongNg = (v: O) => so(v.ngDau) + so(v.ngLan) + so(v.ngKhac);
@@ -152,18 +113,7 @@ export default function StNhapView() {
     return { input_id: g.inputId, lot_no: g.lot, entry_no: g.phieu?.so, gdcode: g.ma, pass_no: g.lan, sort_date: v.ngay, machine_id: Number(v.may), start_time: v.tu, end_time: v.den,
       operator_count: so(v.nguoi) || 1, input_kg: so(v.kg), input_ea: so(v.ea), ok_ea: v.ok.trim() === '' ? undefined : so(v.ok), ng_dau_than_ea: so(v.ngDau), ng_lan_ea: so(v.ngLan), ng_khac_ea: so(v.ngKhac),
       ng_khac_note: v.ngGhi, note: v.ghi, done: v.xong, fifo_override: fifo.length > 0 && v.qua, fifo_note: v.lyDo,
-      chay_lai: g.lai, gio_truoc: truocCua(v) };
-  }
-  async function gui(body: Record<string, unknown>, uid: string) {
-    const r = await fetch('/api/st-nhap', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'Chưa lưu được, thử lại');
-    vuaGui.current.add(uid);
-  }
-  async function lam(viec: () => Promise<string>) {
-    setBusy(true); setErr(''); setMsg('');
-    try { const m = await viec(); await load(); setMsg((c) => c || m); } catch (e) { setErr((e as Error).message || 'Chưa lưu được, thử lại'); }
-    setBusy(false);
+      chay_lai: g.lai, gio_truoc: truocCua(v), nguoi_vh: v.vh ?? toi, lot_xm: !g.lai && dl?.d.noi?.[g.lot] ? v.xm : undefined };
   }
   function luu() {
     if (!goc) return;
@@ -172,6 +122,8 @@ export default function StNhapView() {
     const c = kiemNhap(duLieu(goc, o));
     if (!c.data) return setErr(c.loi!);
     const d = c.data;
+    if (noi && (d.lot_xm ?? '').length !== 10) return setErr('Chưa chọn LOT xi mạ ghi trên tem');
+    if (noi && d.lot_xm === goc.lot) return setErr('Đây là LOT 89, hãy chọn LOT xi mạ trên tem');
     if (fifo.length && !d.fifo_override) return setErr('FIFO NAMI: phải xác nhận cho qua và ghi lý do');
     if (!goc.phieu && !goc.lai && x) {
       const con = x.conKg - choCuaLot(x.lot).reduce((s, p) => s + p.data.input_kg, 0);
@@ -186,7 +138,7 @@ export default function StNhapView() {
   }
   const tuPhieu = (p: Phieu): O => ({ ngay: p.ngay, may: p.may ? String(p.may) : '', nguoi: String(p.nguoi), tu: p.tu, den: p.den, kg: p.kg || !p.lai ? String(p.kg) : '', ea: String(p.ea), ngDau: String(p.ngDau), ngLan: String(p.ngLan),
     ngKhac: String(p.ngKhac), ngGhi: p.ngGhi, ok: String(p.ok), ghi: p.ghi, xong: p.xong, qua: false, lyDo: '',
-    quaNgay: p.truoc.length > 0, truoc: p.truoc.map(([d, a, b]) => ({ d, a, b, tayD: true, tayA: true })) });
+    quaNgay: p.truoc.length > 0, truoc: p.truoc.map(([d, a, b]) => ({ d, a, b, tayD: true, tayA: true })), vh: p.vh, xm: dl?.d.noi?.[p.lot]?.[0] ?? '' });
   function moForm(g: Goc, v: O) {
     setErr(''); setMsg(''); setLotText(lotHien(g.lot)); setKq(null); setGoc(g); setO(v);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -198,7 +150,7 @@ export default function StNhapView() {
     moForm({ inputId: d.input_id, lot: d.lot_no, ma: d.gdcode, lan: d.pass_no, phieu: p, thay: c.id, uid: crypto.randomUUID(), lai: !!d.chay_lai },
       { ngay: d.sort_date, may: String(d.machine_id), nguoi: String(d.operator_count), tu: d.start_time, den: d.end_time, kg: d.input_kg || !d.chay_lai ? String(d.input_kg) : '', ea: String(d.input_ea), ngDau: String(d.ng_dau_than_ea), ngLan: String(d.ng_lan_ea),
         ngKhac: String(d.ng_khac_ea), ngGhi: d.ng_khac_note, ok: String(d.ok_ea), ghi: d.note, xong: d.done, qua: d.fifo_override, lyDo: d.fifo_note,
-        quaNgay: !!d.gio_truoc?.length, truoc: (d.gio_truoc ?? []).map(([z, a, b]) => ({ d: z, a, b, tayD: true, tayA: true })) });
+        quaNgay: !!d.gio_truoc?.length, truoc: (d.gio_truoc ?? []).map(([z, a, b]) => ({ d: z, a, b, tayD: true, tayA: true })), vh: d.nguoi_vh ?? '', xm: d.lot_xm || (dl?.d.noi?.[d.lot_no]?.[0] ?? '') });
     if (!p && dl) { const k = dl.tra(d.lot_no); setKq(k); if (k.ok && !d.chay_lai) setGoc((g) => g && { ...g, inputId: k.x.inputId, lan: k.x.lan }); }
   }
   function xoa(p: Phieu) {
@@ -211,15 +163,6 @@ export default function StNhapView() {
       return `Đã gửi lệnh xoá ${p.so}, app chính nhận trong khoảng 1 phút`;
     });
   }
-  function bo(c: Op) {
-    if (!confirm(c.status === 'loi' ? 'Bỏ phiếu bị từ chối này?' : 'Huỷ lệnh này? App chính chưa nhận.')) return;
-    void lam(async () => {
-      const r = await fetch(`/api/st-nhap?id=${c.id}`, { method: 'DELETE' });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Chưa huỷ được, thử lại');
-      return 'Đã bỏ';
-    });
-  }
-
   const inp = 'w-full min-w-0 h-12 px-2 border border-gray-300 rounded-md text-base text-brand-navy bg-white text-center focus:outline-none focus:ring-2 focus:ring-brand-teal disabled:bg-gray-100';
   const key = `${inp} border-2 border-amber-400 font-bold`;
   const the = 'bg-white rounded-xl shadow-sm border border-brand-surface-alt';
@@ -231,40 +174,17 @@ export default function StNhapView() {
     <div key={p.id} className="text-xs">{[ngayVn(p.ngay), p.so, p.kg ? `${nf(p.kg, 1)} Kg` : '', `${nf(p.ea)} EA`, dl?.may(p.may)?.[1], p.lai ? 'Chạy lại' : p.xong && '✓'].filter(Boolean).join(' · ')}</div>);
 
   if (nhip === undefined) return <p className="text-sm text-brand-navy-soft text-center py-6">Đang tải…</p>;
-  if (!dl) {
-    return (
-      <div className={`${the} p-5 text-center space-y-3`}>
-        <div className="text-base font-bold text-brand-navy">Chưa có danh sách LOT</div>
-        <p className="text-sm text-brand-navy-soft">App chính gửi danh sách LOT sang thì ở đây mới nhập được.</p>
-        {err && <div className="text-sm text-red-600">{err}</div>}
-        <button type="button" onClick={() => void load()} className="px-5 py-2.5 rounded-xl border border-brand-teal text-brand-teal font-semibold">Tải lại</button>
-      </div>
-    );
-  }
-  const matNhip = !nhip || bayGio - Date.parse(nhip) > 15 * 60_000;
+  if (!dl) return <ChuaCoDanhSach err={err} load={load} />;
   const tuChoi = ops.filter((c) => c.status === 'loi');
   const dsNgay = dl.phieu.filter((p) => p.ngay === xemNgay).reverse();
+  const moTa = (c: Op) => `${c.viec === 'them' ? 'Nhập' : c.viec === 'sua' ? `Sửa ${c.data.entry_no}` : `Xoá ${c.data.entry_no}`} · ${lotHien(c.data.lot_no)} · ${luong(c.data)}`;
   const choPhieu = (p: Phieu) => cho.find((c) => c.entry_id === p.id);
 
   return (
     <div className="space-y-3">
-      {matNhip && <div className="text-xs border rounded-md px-3 py-2 bg-amber-50 border-amber-300 text-amber-800">App chính đang tắt hoặc mất mạng{nhip ? ` từ ${new Date(nhip).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}` : ''}. Vẫn nhập và lưu được, app chính chạy lại sẽ tự nhận.</div>}
-
-      {tuChoi.length > 0 && (
-        <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 space-y-2">
-          <div className="text-sm font-bold text-red-700">App chính từ chối {tuChoi.length} phiếu, cần sửa lại</div>
-          {tuChoi.map((c) => (
-            <div key={c.id} className="bg-white rounded-lg border border-red-200 px-3 py-2 text-sm">
-              <div className="font-bold text-brand-navy">{c.viec === 'them' ? 'Nhập' : c.viec === 'sua' ? `Sửa ${c.data.entry_no}` : `Xoá ${c.data.entry_no}`} · {lotHien(c.data.lot_no)} · {luong(c.data)}</div>
-              <div className="text-red-700">{c.loi}</div>
-              <div className="flex gap-6 mt-1">
-                {c.viec !== 'xoa' && <button type="button" onClick={() => suaLai(c)} disabled={busy} className="py-1 text-sm text-brand-teal font-semibold">Sửa lại</button>}
-                <button type="button" onClick={() => bo(c)} disabled={busy} className="py-1 text-sm text-red-600 font-semibold">Bỏ</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <MatNhip nhip={nhip} bayGio={st.bayGio} />
+      <KhungTuChoi ops={tuChoi} moTa={moTa} suaLai={suaLai} bo={bo} busy={busy} />
+      {st.ops.some((c) => c.data.kieu === 'cong' && c.status === 'loi') && <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-sm font-bold text-red-700">Mục Hàng cong có phiếu bị app chính từ chối, mở mục đó để sửa</div>}
 
       <div className={`${the} p-3 space-y-3`}>
         <div className="text-sm font-bold text-brand-navy">{goc?.phieu ? `Sửa phiếu ${goc.phieu.so}` : 'Đăng ký nhập hàng đã Sorting'}</div>
@@ -311,6 +231,7 @@ export default function StNhapView() {
             <div className="grid grid-cols-2 gap-2">
               <label className={lab}>Ngày sort<input type="date" value={o.ngay} onChange={doiNen('ngay')} className={inp} /></label>
               <label className={lab}>Số người<input inputMode="numeric" value={o.nguoi} onChange={doi('nguoi')} onFocus={(e) => e.target.select()} className={inp} /></label>
+              {dl.d.noi && <ChonNguoi className={`${lab} col-span-2`} inp={inp} toi={toi} nguoi={nguoi} value={o.vh} onChange={(vh) => setO((v) => ({ ...v, vh }))} />}
               <label className={`${lab} col-span-2`}>Thiết bị
                 <select value={o.may} onChange={doiNen('may')} className={inp}>
                   <option value="">— chọn —</option>
@@ -342,9 +263,32 @@ export default function StNhapView() {
               {oSo('NG hàng lẫn (EA)', 'ngLan', true)}
               {oSo('NG khác (EA)', 'ngKhac', true)}
               <label className={lab}>Nội dung NG khác<input value={o.ngGhi} onChange={doi('ngGhi')} maxLength={255} className={inp} /></label>
+              {so(o.ngKhac) > 0 && (dl.d.ng ?? []).length > 0 && (
+                <div className="col-span-2 flex flex-wrap gap-2">
+                  {dl.d.ng!.map((t) => {
+                    const co = o.ngGhi.split(',').map((y) => y.trim()).filter(Boolean), dang = co.includes(t);
+                    return <button key={t} type="button" aria-pressed={dang} onClick={() => setO({ ...o, ngGhi: (dang ? co.filter((y) => y !== t) : [...co, t]).join(', ') })}
+                      className={`min-h-[40px] px-3 rounded-full border text-sm ${dang ? 'bg-brand-teal border-brand-teal text-white font-bold' : 'bg-white border-gray-300 text-brand-navy'}`}>{t}</button>;
+                  })}
+                </div>)}
               {oSo('Số lượng OK (EA)', 'ok', false, key)}
               <label className={lab}>Ghi chú<input value={o.ghi} onChange={doi('ghi')} maxLength={500} className={inp} /></label>
             </div>
+            {noi && (
+              <div className="rounded-lg border-2 border-amber-400 bg-amber-50 p-3 space-y-2">
+                <div className="text-sm font-bold text-brand-navy">LOT xi mạ ghi trên tem (bắt buộc)</div>
+                {noi[1].filter((u) => !u[4] || u[0] === o.xm).map(([l, ea, ngay, khop, du]) => (
+                  <label key={l} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 ${o.xm === l ? 'border-emerald-500 bg-emerald-50' : 'border-gray-300 bg-white'}`}>
+                    <input type="radio" name="xm" checked={o.xm === l} onChange={() => { setErr(''); setO({ ...o, xm: l }); }} className="w-6 h-6 shrink-0" />
+                    <span className="min-w-0"><b className="text-base text-brand-navy">{lotHien(l)}</b>
+                      <span className="block text-xs text-brand-navy">{nf(ea)} EA · về {ngay.slice(6)}/{ngay.slice(4, 6)}{khop ? <b className="text-emerald-700"> · khớp số lượng</b> : ''}{du ? ' · đã nối đủ' : ''}</span></span>
+                  </label>))}
+                <div className="flex gap-2">
+                  <input value={noi[1].some((u) => u[0] === o.xm) ? '' : o.xm} onChange={(e) => { setErr(''); setO({ ...o, xm: chuanLot(e.target.value) }); }} inputMode="numeric" placeholder="LOT khác ghi trên tem" className={`${inp} flex-1 text-left`} />
+                  <BarcodeScanButton label="📷 Quét" onScan={(t) => { setErr(''); setO((v) => ({ ...v, xm: chuanLot(t) })); }} />
+                </div>
+              </div>
+            )}
             {!goc.lai && <label className="flex items-center gap-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-3 font-bold text-emerald-900">
               <input type="checkbox" checked={o.xong} onChange={(e) => setO({ ...o, xong: e.target.checked })} className="w-6 h-6 shrink-0" />Hoàn thành — LOT này đã sort xong</label>}
             {fifo.length > 0 && (
@@ -366,17 +310,7 @@ export default function StNhapView() {
         )}
       </div>
 
-      {cho.length > 0 && (
-        <div className={`${the} p-3 space-y-1.5`}>
-          <div className="text-sm font-bold text-amber-800">⏳ Đang chờ app chính nhận ({cho.length})</div>
-          {cho.map((c) => (
-            <div key={c.id} className="flex items-center justify-between gap-2 text-sm border-t border-brand-surface-alt pt-1.5">
-              <div className="min-w-0 text-brand-navy">{c.viec === 'them' ? 'Nhập' : c.viec === 'sua' ? `Sửa ${c.data.entry_no}` : `Xoá ${c.data.entry_no}`} · <b>{lotHien(c.data.lot_no)}</b> · {luong(c.data)}</div>
-              {c.status === 'cho' && <button type="button" onClick={() => bo(c)} disabled={busy} className="py-1 px-2 text-xs text-red-600 font-semibold">Huỷ</button>}
-            </div>
-          ))}
-        </div>
-      )}
+      <KhungCho ops={cho} moTa={moTa} bo={bo} busy={busy} />
 
       <div className={the}>
         <div className="flex items-center gap-2 p-2 border-b border-brand-surface-alt">
@@ -392,7 +326,7 @@ export default function StNhapView() {
                 <div className="font-bold text-[#ea580c] whitespace-nowrap">{p.lai && !p.kg ? `${nf(p.ea)} EA` : `${nf(p.kg, 1)} Kg`}</div>
               </div>
               <div className="text-xs text-brand-navy-soft">{[p.ma, dl.ten(p.ma), dl.may(p.may)?.[1], (p.tu || p.den) && hienGio(p.tu, p.den, p.truoc)].filter(Boolean).join(' · ')}</div>
-              <div className="text-xs text-brand-navy">{nf(p.ea)} EA · OK {nf(p.ok)} · NG {nf(p.ngDau + p.ngLan + p.ngKhac)} · {p.lai ? <b className="text-indigo-700">Chạy lại</b> : p.xong ? '✓ Hoàn thành' : 'Chưa hoàn thành'}</div>
+              <div className="text-xs text-brand-navy">{nf(p.ea)} EA · OK {nf(p.ok)} · NG {nf(p.ngDau + p.ngLan + p.ngKhac)} · {p.lai ? <b className="text-indigo-700">Chạy lại</b> : p.xong ? '✓ Hoàn thành' : 'Chưa hoàn thành'}{p.vh && ` · ${p.vh}`}</div>
               {choPhieu(p) ? <div className="text-xs font-semibold text-amber-700 mt-1">⏳ Đang chờ app chính {choPhieu(p)!.viec === 'xoa' ? 'xoá' : 'sửa'}</div> : (
                 <div className="flex gap-6 mt-1">
                   <button type="button" onClick={() => sua(p)} disabled={busy} className="py-1 text-xs text-brand-teal font-semibold">Sửa</button>

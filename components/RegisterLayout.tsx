@@ -16,6 +16,7 @@ import CoProdSummaryView from './CoProdSummaryView';
 import KhoSonView from './KhoSonView';
 import StKiemKeView from './StKiemKeView';
 import StNhapView from './StNhapView';
+import StCongView from './StCongView';
 import NvlCanhBaoCard from './NvlCanhBaoCard';
 import DateButton from './DateButton';
 import { chanNeuChuaLuu } from '@/lib/nvl-slips';
@@ -47,7 +48,7 @@ const todayISO = () => {
   return `${y}-${m}-${day}`;
 };
 
-type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap' | 'pk_kk';
+type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap' | 'st_cong' | 'pk_kk';
 
 // Menu 2 tầng của tổ trưởng CO (anh Hữu 25/12/2026: gom thao tác theo Coating / AB…, làm cho tài khoản anh Hiếu trước):
 // hàng trên = mục, hàng dưới = thao tác của mục. Bộ phận khác + tổ viên CO vẫn menu 1 tầng như cũ.
@@ -60,7 +61,7 @@ const MUC_CO: { key: MucCO; label: string; tabs: { key: Tab; label: string }[] }
     { key: 'dccd', label: 'In phiếu DCCD' }, { key: 'kho_son', label: '🎨 Kho sơn' }] },
   { key: 'ab', label: 'AB', tabs: [
     { key: 'ab_day', label: 'Sản lượng AB' }, { key: 'prod_sum', label: 'Tổng hợp sản lượng' }, { key: 'dccd', label: 'In phiếu DCCD' }] },
-  { key: 'sorting', label: 'Sorting', tabs: [{ key: 'st_nhap', label: 'Nhập sản lượng' }, { key: 'st_kk', label: 'Kiểm kê hàng chờ' }] },
+  { key: 'sorting', label: 'Sorting', tabs: [{ key: 'st_nhap', label: 'Nhập sản lượng' }, { key: 'st_cong', label: 'Hàng cong' }, { key: 'st_kk', label: 'Kiểm kê hàng chờ' }] },
   { key: 'packing', label: 'Packing', tabs: [{ key: 'pk_kk', label: 'Kiểm kê hàng chờ' }] },
 ];
 
@@ -359,6 +360,8 @@ export default function RegisterLayout({
       {activeTab === 'kho_son' && <KhoSonView onChuaLuu={setKhoChuaLuu} />}
 
       {activeTab === 'st_nhap' && <StNhapView />}
+
+      {activeTab === 'st_cong' && <StCongView />}
 
       {activeTab === 'st_kk' && <StKiemKeView key="st" />}
 

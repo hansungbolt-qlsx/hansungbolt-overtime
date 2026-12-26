@@ -2,15 +2,15 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
 import { ST_KK_BUCKET, canKiemKeSt } from '@/lib/st-kk';
-import { kiemCong, kiemGui, kiemNhap, type CongData, type GuiData, type NhapData } from '@/lib/st-nhap';
+import { kiemCong, kiemNhap, type CongData, type NhapData } from '@/lib/st-nhap';
 
 export const runtime = 'nodejs';
 
 // NHẬP SẢN LƯỢNG SORTING (anh Hữu 25/12/2026) — hộp thư giữa điện thoại và app chính, xem docs/sql/34.
 const COLS = 'id, viec, entry_id, base_ver, data, status, loi, entry_no, created_by_name, created_at';
 const loi500 = (m: string) => NextResponse.json({ error: m }, { status: 500 });
-type Data = NhapData | CongData | GuiData;
-const kiem = (d?: Data) => (d?.kieu === 'cong' ? kiemCong(d) : d?.kieu === 'gui89' ? kiemGui(d) : kiemNhap(d as NhapData | undefined));
+type Data = NhapData | CongData;
+const kiem = (d?: Data) => (d?.kieu === 'cong' ? kiemCong(d) : kiemNhap(d as NhapData | undefined));
 const kieu = (d: Data) => JSON.stringify(Object.entries(d).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   const c = kiem(b.data);
   if (!c.data) return NextResponse.json({ error: c.loi }, { status: 400 });
   if (b.viec !== 'them') {
-    if (!Number.isInteger(b.entry_id) || !Number.isInteger(b.base_ver) || (c.data.kieu === 'gui89' ? b.viec !== 'xoa' : !c.data.entry_no)) return NextResponse.json({ error: 'Thiếu số phiếu' }, { status: 400 });
+    if (!Number.isInteger(b.entry_id) || !Number.isInteger(b.base_ver) || !c.data.entry_no) return NextResponse.json({ error: 'Thiếu số phiếu' }, { status: 400 });
     const { data: cu, error } = await supabaseAdmin.from('st_nhap_ops').select('id, data').eq('entry_id', b.entry_id!).in('status', ['cho', 'dang']).neq('id', b.id!);
     if (error) return loi500(error.message);
     if (cu?.some((r) => (r.data as Data).kieu === c.data!.kieu)) return NextResponse.json({ error: 'Phiếu này đang chờ app chính xử lý lần sửa trước' }, { status: 409 });
