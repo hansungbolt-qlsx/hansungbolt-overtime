@@ -8,7 +8,7 @@ import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OS
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
-import { chuanLot, denMacDinh, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, soEa, thieuGio, tuMacDinh, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
+import { chuanLot, denMacDinh, gioCacMay, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, soEa, thieuGio, tuMacDinh, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
 
 type O = { ngay: string; may: string; nguoi: string; tu: string; den: string; kg: string; ea: string; ngDau: string; ngLan: string; ngKhac: string; ngGhi: string; ok: string; ghi: string;
   xong: boolean; qua: boolean; lyDo: string; quaNgay: boolean; truoc: Dong[]; vh: string | null; xm: string; hetCho: boolean };   // hetCho = đã xác nhận nhập LOT không còn trong hàng chờ · vh null = chủ tài khoản · xm = LOT xi mạ trên tem (hàng 89)
@@ -116,8 +116,7 @@ export default function StNhapView() {
   const denTu = denMacDinh(o.ngay, !!goc && !goc.phieu, st.bayGio), denHien = o.den || denTu;      // để trống = lấy giờ lúc bấm Lưu
   // Để trống Bắt đầu = giờ hoàn thành của thùng trước trên cùng thiết bị. Thủ công nhiều người lựa song song, LOT qua ngày bắt đầu từ hôm trước → không tự lấy
   const tuDuoc = !!goc && !goc.phieu && !!o.may && !o.quaNgay && dl?.l.may.find((m) => String(m[0]) === o.may)?.[2] !== 'TAY';
-  const tuCua = (v: O, den: string) => (!tuDuoc ? '' : tuMacDinh([...(dl?.phieu ?? []), ...(dl?.d.cong?.phieu ?? []).map((c) => ({ may: c[6], ngay: c[2], den: c[8] })),
-    ...cho.filter((c) => c.viec === 'them' && c.id !== goc?.thay && c.id !== goc?.uid).map((c) => ({ may: c.data.machine_id, ngay: c.data.sort_date, den: c.data.end_time }))], Number(v.may), v.ngay, den));
+  const tuCua = (v: O, den: string) => (!tuDuoc ? '' : tuMacDinh(gioCacMay(dl, st.ops, [goc?.thay, goc?.uid]), Number(v.may), v.ngay, den));
   const tuTu = tuCua(o, denHien), tuHien = o.tu || tuTu;
   const loiGio = kiemGio(o.ngay, tuHien, denHien, o.quaNgay ? truocCua(o) : null);
   const phutLua = !loiGio && tuHien && denHien ? phutTungNgay(tuHien, denHien, truocCua(o)) : null;

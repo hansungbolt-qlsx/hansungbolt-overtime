@@ -176,6 +176,11 @@ export function tuMacDinh(phieu: { may: number | null; ngay: string; den: string
   if (!may) return '';
   return phieu.reduce((m, p) => (p.may === may && p.ngay === ngay && RE_GIO.test(p.den) && (!RE_GIO.test(den) || p.den < den) && p.den > m ? p.den : m), '');
 }
+/** Mọi phiếu có thiết bị + giờ hoàn thành: Sorting, Hàng cong, cả phiếu vừa lưu app chính chưa nhận. bo = lệnh đang nhập / sửa lại. */
+export const gioCacMay = (dl: { phieu: Phieu[]; cong: PhieuCong[] } | null | undefined, ops: Op<NhapData | CongData>[], bo: (string | null | undefined)[]) => [
+  ...(dl?.phieu ?? []), ...(dl?.cong ?? []),
+  ...ops.filter((c) => c.viec === 'them' && (c.status === 'cho' || c.status === 'dang') && !bo.includes(c.id))
+    .map(({ data: d }) => ({ may: d.machine_id, ngay: d.kieu === 'cong' ? d.ngay : d.sort_date, den: d.end_time }))];
 /** Phiếu mới bắt buộc đủ giờ (anh Hữu 28/12/2026). cu = phiếu đang sửa: phiếu cũ vốn thiếu giờ thì vẫn sửa được chỗ khác, phiếu đã đủ giờ thì không được xoá giờ. */
 export const thieuGio = (tu: string, den: string, cu?: { tu: string; den: string } | null): string =>
   (!tu || !den) && (!cu || (!!cu.tu && !!cu.den)) ? 'Phải nhập giờ Bắt đầu và Hoàn thành mới lưu được' : '';
