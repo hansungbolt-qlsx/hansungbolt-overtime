@@ -11,7 +11,7 @@ import { lotHien } from '@/lib/st-kk';
 import { chuanLot, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, soEa, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
 
 type O = { ngay: string; may: string; nguoi: string; tu: string; den: string; kg: string; ea: string; ngDau: string; ngLan: string; ngKhac: string; ngGhi: string; ok: string; ghi: string;
-  xong: boolean; qua: boolean; lyDo: string; quaNgay: boolean; truoc: Dong[]; vh: string | null; xm: string };   // vh null = chủ tài khoản · xm = LOT xi mạ trên tem (hàng 89)
+  xong: boolean; qua: boolean; lyDo: string; quaNgay: boolean; truoc: Dong[]; vh: string | null; xm: string; hetCho: boolean };   // hetCho = đã xác nhận nhập LOT không còn trong hàng chờ · vh null = chủ tài khoản · xm = LOT xi mạ trên tem (hàng 89)
 /** 1 ngày trước của LOT qua ngày. tayD / tayA = người dùng đã tự sửa → không gợi ý đè. */
 type Dong = { d: string; a: string; b: string; tayD?: boolean; tayA?: boolean };
 /** Đang nhập mới (sua = null), sửa phiếu đã vào app chính, hoặc sửa lại lệnh bị từ chối (thay). */
@@ -20,7 +20,7 @@ const nf = (v: number, d = 0) => v.toLocaleString('en-US', { maximumFractionDigi
 const so = (s: string) => (s.trim() === '' ? 0 : Number(s.trim().replace(',', '.')));
 const homNay = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 const ngayVn = (s: string) => s.split('-').reverse().join('/');
-const trong = (): O => ({ ngay: homNay(), may: '', nguoi: '1', tu: '', den: '', kg: '', ea: '', ngDau: '0', ngLan: '0', ngKhac: '0', ngGhi: '', ok: '', ghi: '', xong: true, qua: false, lyDo: '', quaNgay: false, truoc: [], vh: null, xm: '' });
+const trong = (): O => ({ ngay: homNay(), may: '', nguoi: '1', tu: '', den: '', kg: '', ea: '', ngDau: '0', ngLan: '0', ngKhac: '0', ngGhi: '', ok: '', ghi: '', xong: true, qua: false, lyDo: '', quaNgay: false, truoc: [], vh: null, xm: '', hetCho: false });
 const chuPhut = (p: number) => `${Math.floor(p / 60)} giờ${p % 60 ? ` ${String(p % 60).padStart(2, '0')}` : ''}`;
 /** Lượng của 1 lệnh: phiếu chạy lại tính theo EA. */
 const luong = (d: NhapData) => (d.chay_lai ? `Chạy lại ${nf(d.input_ea)} EA` : `${nf(d.input_kg, 1)} Kg`);
@@ -96,6 +96,10 @@ export default function StNhapView() {
   const doi = (k: keyof O, tinh = false) => (e: { target: { value: string } }) => { setErr(''); setO((v) => (tinh ? tinhOk({ ...v, [k]: e.target.value }) : { ...v, [k]: e.target.value })); };
   const fifo = goc && !goc.phieu && !goc.lai && x ? x.fifo.filter((f) => !choCuaLot(chuanLot(f.lot)).some((c) => c.data.done)) : [];
 
+  // LOT đã rời hàng chờ mà chưa có phiếu (đã lựa trong Excel, đã có tem đóng gói…): phải xác nhận mới lưu, tránh nhập trùng (anh Hữu 28/12/2026)
+  const hetCho = !!goc && !goc.phieu && !goc.lai && !!kq?.ok && kq.duocLai && x?.inputId === kq.x.inputId;
+  const lyDoHet = hetCho ? dl?.d.xoa?.find((r) => r[0] === goc!.inputId) : undefined;
+
   // ── LOT qua ngày: ngày trước + giờ bắt đầu gợi ý theo LOT cuối của máy (kể cả phiếu vừa lưu, app chính chưa nhận)
   const goiY = (v: O, ngay: string) => goiYTruoc([...(dl?.phieu ?? []), ...cho.filter((c) => c.viec === 'them').map((c) => ({ may: c.data.machine_id, ngay: c.data.sort_date, den: c.data.end_time }))], Number(v.may), ngay);
   const dien = (v: O): O => {                      // đổi máy / ngày sort: điền lại ô người dùng chưa sửa
@@ -136,6 +140,7 @@ export default function StNhapView() {
     const d = c.data;
     if (noi && (d.lot_xm ?? '').length !== 10) return setErr('Chưa chọn LOT xi mạ ghi trên tem');
     if (noi && d.lot_xm === goc.lot) return setErr('Đây là LOT 89, hãy chọn LOT xi mạ trên tem');
+    if (hetCho && !o.hetCho) return setErr('LOT này không còn trong hàng chờ: xem lại thùng, đúng thì tích xác nhận');
     if (fifo.length && !d.fifo_override) return setErr('FIFO NAMI: phải xác nhận cho qua và ghi lý do');
     if (!goc.phieu && !goc.lai && x) {
       const con = x.conKg - choCuaLot(x.lot, x.inputId).reduce((s, p) => s + p.data.input_kg, 0);
@@ -156,7 +161,7 @@ export default function StNhapView() {
   }
   const tuPhieu = (p: Phieu): O => ({ ngay: p.ngay, may: p.may ? String(p.may) : '', nguoi: String(p.nguoi), tu: p.tu, den: p.den, kg: p.kg || !p.lai ? String(p.kg) : '', ea: String(p.ea), ngDau: String(p.ngDau), ngLan: String(p.ngLan),
     ngKhac: String(p.ngKhac), ngGhi: p.ngGhi, ok: String(p.ok), ghi: p.ghi, xong: p.xong, qua: false, lyDo: '',
-    quaNgay: p.truoc.length > 0, truoc: p.truoc.map(([d, a, b]) => ({ d, a, b, tayD: true, tayA: true })), vh: p.vh, xm: dl?.d.noi?.[p.lot]?.[0] ?? '' });
+    quaNgay: p.truoc.length > 0, truoc: p.truoc.map(([d, a, b]) => ({ d, a, b, tayD: true, tayA: true })), vh: p.vh, xm: dl?.d.noi?.[p.lot]?.[0] ?? '', hetCho: false });
   function moForm(g: Goc, v: O) {
     setErr(''); setMsg(''); setLotText(lotHien(g.lot)); setKq(null); setGoc(g); setO(v);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -172,7 +177,7 @@ export default function StNhapView() {
     moForm({ inputId: d.input_id, lot: d.lot_no, ma: d.gdcode, lan: d.pass_no, phieu: p, thay: c.id, uid: crypto.randomUUID(), lai: !!d.chay_lai },
       { ngay: d.sort_date, may: String(d.machine_id), nguoi: String(d.operator_count), tu: d.start_time, den: d.end_time, kg: d.input_kg || !d.chay_lai ? String(d.input_kg) : '', ea: String(d.input_ea), ngDau: String(d.ng_dau_than_ea), ngLan: String(d.ng_lan_ea),
         ngKhac: String(d.ng_khac_ea), ngGhi: d.ng_khac_note, ok: String(d.ok_ea), ghi: d.note, xong: d.done, qua: d.fifo_override, lyDo: d.fifo_note,
-        quaNgay: !!d.gio_truoc?.length, truoc: (d.gio_truoc ?? []).map(([z, a, b]) => ({ d: z, a, b, tayD: true, tayA: true })), vh: d.nguoi_vh ?? '', xm: d.lot_xm || (dl?.d.noi?.[d.lot_no]?.[0] ?? '') });
+        quaNgay: !!d.gio_truoc?.length, truoc: (d.gio_truoc ?? []).map(([z, a, b]) => ({ d: z, a, b, tayD: true, tayA: true })), vh: d.nguoi_vh ?? '', xm: d.lot_xm || (dl?.d.noi?.[d.lot_no]?.[0] ?? ''), hetCho: false });
     if (!p && dl) { const k = d.chay_lai ? dl.tra(d.lot_no) : tra(dl, d.lot_no); setKq(k); if (k.ok && !d.chay_lai) { const y = k.lan1?.inputId === d.input_id ? k.lan1 : k.x; setGoc((g) => g && { ...g, inputId: y.inputId, lan: y.lan }); } }
   }
   function xoa(p: Phieu) {
@@ -321,6 +326,12 @@ export default function StNhapView() {
             )}
             {!goc.lai && <label className="flex items-center gap-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-3 font-bold text-emerald-900">
               <input type="checkbox" checked={o.xong} onChange={(e) => setO({ ...o, xong: e.target.checked })} className="w-6 h-6 shrink-0" />Hoàn thành — LOT này đã sort xong</label>}
+            {hetCho && (
+              <div className="rounded-md border-2 border-amber-400 bg-amber-50 px-3 py-3 space-y-2 text-sm text-amber-950">
+                <div><b>⚠ LOT này không còn trong hàng chờ</b>: {lyDoHet ? `${lyDoHet[1]}${lyDoHet[2] ? ` (${ngayVn(lyDoHet[2])})` : ''}` : 'đã có tem đóng gói hoặc chỉ thị đã clear trên ERP'}. Nhập nữa có thể trùng sản lượng.</div>
+                <label className="flex items-center gap-3 font-semibold"><input type="checkbox" checked={o.hetCho} onChange={(e) => setO({ ...o, hetCho: e.target.checked })} className="w-6 h-6 shrink-0" />LOT này chưa nhập phiếu, vẫn lưu</label>
+              </div>
+            )}
             {fifo.length > 0 && (
               <div className="rounded-md border-2 border-red-400 bg-red-50 px-3 py-3 space-y-2 text-sm text-red-800">
                 <div><b>⛔ FIFO NAMI</b> — còn LOT về sớm hơn chưa sort: {fifo.slice(0, 5).map((f) => `${f.lot} (${f.ngay}, ${nf(f.kg, 1)} Kg)`).join(', ')}{fifo.length > 5 && ' …'}. Hãy sort LOT cũ nhất trước.</div>
@@ -334,7 +345,7 @@ export default function StNhapView() {
         {msg && <div className="text-sm font-semibold text-emerald-700">{msg}</div>}
         {goc && (
           <div className="flex gap-2">
-            <button type="button" onClick={luu} disabled={busy || (fifo.length > 0 && !o.qua)} className="flex-1 min-h-[48px] rounded-xl bg-brand-teal text-white font-bold disabled:opacity-50">{busy ? 'Đang lưu…' : goc.phieu ? 'Lưu sửa' : 'Lưu phiếu'}</button>
+            <button type="button" onClick={luu} disabled={busy || (fifo.length > 0 && !o.qua) || (hetCho && !o.hetCho)} className="flex-1 min-h-[48px] rounded-xl bg-brand-teal text-white font-bold disabled:opacity-50">{busy ? 'Đang lưu…' : goc.phieu ? 'Lưu sửa' : 'Lưu phiếu'}</button>
             <button type="button" onClick={() => { setErr(''); lamLai(); }} disabled={busy} className="px-4 rounded-xl border border-gray-300 text-brand-navy">Huỷ</button>
           </div>
         )}
