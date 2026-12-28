@@ -131,11 +131,11 @@ export async function kkDanhSach(bo: BoKk) {
   return new NextResponse(await data.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
-// POST { id?, kk_id, line, them_thung? } — ghi 1 thùng. id = khoá điện thoại tự sinh: gửi lại cùng id thì cập nhật đúng dòng đó, không thêm thùng. LOT đã quét mà không có them_thung → 409 kèm các thùng cũ để hỏi lại.
+// POST { id?, kk_id, line } — ghi 1 thùng. id = khoá điện thoại tự sinh: gửi lại cùng id thì cập nhật đúng dòng đó, không thêm thùng. LOT đã quét mà không có them_thung → 409 kèm các thùng cũ để hỏi lại.
 export async function dongThem(bo: BoKk, req: Request) {
   const session = await getSession();
   if (!bo.vao(session)) return camVao();
-  const b = (await req.json().catch(() => null)) as { id?: string; kk_id?: number; line?: StLineIn; them_thung?: boolean } | null;
+  const b = (await req.json().catch(() => null)) as { id?: string; kk_id?: number; line?: StLineIn } | null;
   const kkId = Number(b?.kk_id) || 0;
   const c = cleanStLine(b?.line ?? {});
   if (!c.row) return loi(c.error, 400);
@@ -151,20 +151,18 @@ export async function dongThem(bo: BoKk, req: Request) {
       return u.error ? loi(u.error.message, 500) : NextResponse.json({ ok: true, line: u.data });
     }
   }
-  let thung = 1;
   if (c.row.lot_no) {
     const { data: cu, error } = await supabaseAdmin.from(bo.lines).select(LINE_COLS)
       .eq('kk_id', kkId).eq('lot_no', c.row.lot_no).order('thung');
     if (error) return loi(error.message, 500);
     if (cu?.length) {
-      if (!b?.them_thung) return NextResponse.json({ error: 'LOT này đã quét rồi', trung: cu }, { status: 409 });
-      thung = Math.max(...cu.map((x) => x.thung)) + 1;
+      return NextResponse.json({ error: `LOT này đã quét rồi (${cu.map((x) => `${Number(x.kg)} Kg · ${x.created_by_name ?? ''}`).join(', ')}), không lưu thêm`, trung: cu }, { status: 409 });
     }
   }
   const dong = await moDeSua(bo, kkId);
   if (dong) return loi(dong, 409);
   const { data, error } = await supabaseAdmin.from(bo.lines)
-    .insert({ ...(uid ? { id: uid } : {}), ...c.row, kk_id: kkId, thung, created_by_name: session!.fullName }).select(LINE_COLS).single();
+    .insert({ ...(uid ? { id: uid } : {}), ...c.row, kk_id: kkId, thung: 1, created_by_name: session!.fullName }).select(LINE_COLS).single();
   if (error) {
     const trung = error.code === '23505';
     return loi(trung ? 'LOT này vừa được lưu, quét lại để kiểm tra' : error.message, trung ? 409 : 500);

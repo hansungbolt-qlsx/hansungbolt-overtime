@@ -1,17 +1,17 @@
 'use client';
 
 // KIỂM KÊ HÀNG CHỜ SORTING + PACKING + COATING (anh Hữu chốt 25/12/2026) — đi từng thùng, quét tem, sửa kg nếu lựa dở, Lưu.
-// Version do app chính mở / chốt; ở đây chỉ quét. 1 LOT tách 2 thùng (hư máy giữa chừng) → quét lại, chọn "Thùng khác".
+// Version do app chính mở / chốt; ở đây chỉ quét. Mỗi LOT chỉ nhận 1 lần quét; LOT nằm ở 2 thùng → sửa dòng đã quét thành tổng kg (anh Hữu 28/12/2026).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
 import { OSo } from './StChung';
 import { normalizeLot } from '@/lib/co-day';
 import { datDangNhapDo, kiemPhien } from '@/lib/dang-nhap-do';
-import { decodeStLots, lotHien, type StKk, type StLine, type StLot } from '@/lib/st-kk';
+import { decodeStLots, lotHien, type StKk, type StDs, type StLine } from '@/lib/st-kk';
 
-type Nhap = { editId: string | null; lotText: string; matTem: boolean; item: string; kg: string; note: string; themThung: boolean; uid: string };
+type Nhap = { editId: string | null; lotText: string; matTem: boolean; item: string; kg: string; note: string; uid: string };
 /** uid = khoá của thùng đang nhập: mạng yếu bấm Lưu lại vẫn chỉ 1 dòng. */
-const trong = (): Nhap => ({ editId: null, lotText: '', matTem: false, item: '', kg: '', note: '', themThung: false, uid: crypto.randomUUID() });
+const trong = (): Nhap => ({ editId: null, lotText: '', matTem: false, item: '', kg: '', note: '', uid: crypto.randomUUID() });
 const kgHien = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
 const so = (s: string) => Number(s.trim().replace(',', '.'));
 
@@ -21,7 +21,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   const { ten, api } = BEN[ben];
   const [kk, setKk] = useState<StKk | null | undefined>(undefined);      // undefined = đang tải
   const [lines, setLines] = useState<StLine[]>([]);
-  const [cat, setCat] = useState<{ kkId: number; lots: Map<string, StLot>; codes: string[] } | null>(null);
+  const [cat, setCat] = useState<StDs | null>(null);
   const [n, setN] = useState<Nhap>(trong);
   const [khu, setKhu] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,8 +56,11 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   const key = n.matTem ? '' : normalizeLot(n.lotText);
   const du = key.length === 10;
   const lot = du ? cat?.lots.get(key) : undefined;
+  // mã không có công đoạn Sorting → không nhận, báo ngay khi quét. Dòng đã lưu trước đó vẫn sửa / xoá được
+  const maQuet = (n.matTem ? n.item : lot?.item ?? (du ? n.item : '')).trim().toUpperCase();
+  const cam = !n.editId && !!cat?.khongLua.has(maQuet);
   const trung = du && !n.editId ? lines.filter((l) => l.lot_no === key) : [];
-  const hoiTrung = trung.length > 0 && !n.themThung;
+  const hoiTrung = !cam && trung.length > 0;
   const dangDo = !n.editId && !!(n.lotText || n.matTem);
   useEffect(() => { datDangNhapDo('st-kiem-ke', dangDo || !!n.editId); return () => datDangNhapDo('st-kiem-ke', false); }, [dangDo, n.editId]);
 
@@ -84,6 +87,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   function luu() {
     if (!kk) return;
     const kg = so(n.kg);
+    if (cam) return setErr(`Mã ${maQuet} không có công đoạn Sorting, không lưu ở đây`);
     if (!n.matTem && !du) return setErr('Số LOT phải đủ 10 số');
     if ((n.matTem || (!n.editId && cat && !lot)) && !n.item.trim()) return setErr('Chưa nhập mã hàng');
     if (!Number.isFinite(kg) || kg <= 0) return setErr('Trọng lượng phải lớn hơn 0');
@@ -92,14 +96,14 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
     const line = { lot_no: n.matTem ? null : key, item_code: n.matTem ? n.item : lot?.item ?? (n.item || null), kg, khu_vuc: khu, note: n.note };
     void lam(async () => {
       if (n.editId) await goi(`${api}/lines/${n.editId}`, 'PATCH', { line });
-      else await goi(`${api}/lines`, 'POST', { id: n.uid, kk_id: kk.id, line, them_thung: n.themThung });
+      else await goi(`${api}/lines`, 'POST', { id: n.uid, kk_id: kk.id, line });
       setN(trong());
       return `✓ ${n.editId ? 'Đã sửa' : 'Đã lưu'} ${n.matTem ? n.item.toUpperCase() : lotHien(key)} · ${kgHien(kg)} Kg`;
     });
   }
   function sua(l: StLine) {
     setErr(''); setMsg('');
-    setN({ editId: l.id, lotText: l.lot_no ?? '', matTem: !l.lot_no, item: l.item_code ?? '', kg: String(l.kg), note: l.note ?? '', themThung: false, uid: '' });
+    setN({ editId: l.id, lotText: l.lot_no ?? '', matTem: !l.lot_no, item: l.item_code ?? '', kg: String(l.kg), note: l.note ?? '', uid: '' });
     setKhu(l.khu_vuc ?? '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -132,7 +136,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
       </div>
     );
   }
-  const khoaKg = !n.editId && !(n.matTem || (du && !hoiTrung));
+  const khoaKg = cam || !n.editId && !(n.matTem || (du && !hoiTrung));
 
   return (
     <div className="space-y-3">
@@ -165,7 +169,14 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
         )}
         {!cat && <div className="text-xs text-amber-700">Đang tải danh sách LOT… <button type="button" className="underline font-semibold" onClick={() => void taiDs()}>Tải lại</button></div>}
 
-        {du && cat && (lot ? (
+        {cam && (
+          <div role="alert" className="rounded-md border-2 border-red-500 bg-red-50 px-3 py-3 space-y-2 text-red-700">
+            <div className="text-base font-bold">⛔ Không nhận: mã {maQuet} không có công đoạn Sorting</div>
+            <div className="text-sm">{du ? `LOT ${lotHien(key)} chưa được lưu. ` : ''}Thùng chờ đóng gói thì quét ở kiểm kê Packing.</div>
+            <button type="button" onClick={() => setN(trong())} className="w-full min-h-[44px] rounded-lg border border-red-400 bg-white text-sm font-bold">Bỏ qua, quét thùng khác</button>
+          </div>
+        )}
+        {du && cat && !(cam && lot) && (lot ? (
           <div className={`text-sm rounded-md border px-3 py-2 ${lot.cho ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
             <div className="font-bold">{lotHien(key)} · {lot.item}</div>
             <div className="text-xs">{lot.name} · {kgHien(lot.kg)} Kg</div>
@@ -179,15 +190,15 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
         ))}
 
         {hoiTrung && (
-          <div className="rounded-md border-2 border-red-400 bg-red-50 px-3 py-3 space-y-2">
-            <div className="text-sm font-bold text-red-700">LOT này đã quét: {trung.map((l) => `thùng ${l.thung}: ${kgHien(l.kg)} Kg`).join(', ')}</div>
+          <div role="alert" className="rounded-md border-2 border-red-500 bg-red-50 px-3 py-3 space-y-2 text-red-700">
+            <div className="text-base font-bold">⛔ Quét trùng: LOT {lotHien(key)} đã quét {trung.map((l) => `${kgHien(l.kg)} Kg`).join(' + ')}</div>
+            <div className="text-sm">Không lưu thêm. LOT nằm ở 2 thùng thì sửa dòng đã quét thành tổng kg của các thùng.</div>
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => setN(trong())} className="min-h-[44px] rounded-lg border border-red-400 bg-white text-red-700 text-sm font-bold">Quét trùng, bỏ qua</button>
-              <button type="button" onClick={() => setN({ ...n, themThung: true, kg: '' })} className="min-h-[44px] rounded-lg bg-brand-navy text-white text-sm font-bold">Thùng khác cùng LOT</button>
+              <button type="button" onClick={() => setN(trong())} className="min-h-[44px] rounded-lg border border-red-400 bg-white text-sm font-bold">Bỏ qua, quét thùng khác</button>
+              <button type="button" onClick={() => sua(trung[0])} className="min-h-[44px] rounded-lg bg-brand-navy text-white text-sm font-bold">Sửa kg dòng đã quét</button>
             </div>
           </div>
         )}
-        {n.themThung && <div className="text-xs font-semibold text-brand-navy">Thùng thứ {Math.max(0, ...trung.map((l) => l.thung)) + 1} của LOT. Nhập kg riêng của thùng này; nếu thùng trước đang ghi đủ cả LOT thì sửa lại kg thùng đó.</div>}
 
           <div className="grid grid-cols-2 gap-2">
             <label className={`text-xs text-brand-navy ${khoaKg ? 'opacity-40' : ''}`}>Kg thực tế
