@@ -51,7 +51,7 @@ const todayISO = () => {
   return `${y}-${m}-${day}`;
 };
 
-type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap' | 'st_cong' | 'pk_kk' | 'st_cho' | 'pk_cho';
+type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap' | 'st_cong' | 'pk_kk' | 'st_cho' | 'pk_cho' | 'co_cho' | 'co_kk';
 
 // Menu 2 tầng của tổ trưởng CO (anh Hữu 25/12/2026: gom thao tác theo Coating / AB…, làm cho tài khoản anh Hiếu trước):
 // hàng trên = mục, hàng dưới = thao tác của mục. Bộ phận khác + tổ viên CO vẫn menu 1 tầng như cũ.
@@ -60,8 +60,8 @@ const MUC_CO: { key: MucCO; label: string; tabs: { key: Tab; label: string }[] }
   { key: 'tang_ca', label: 'Tăng ca', tabs: [
     { key: 'overtime', label: 'Đăng ký tăng ca' }, { key: 'summary', label: 'Tổng hợp tăng ca' }, { key: 'today', label: 'Tăng ca hôm nay' }] },
   { key: 'coating', label: 'Coating', tabs: [
-    { key: 'co_day', label: 'Sản lượng CO' }, { key: 'prod_sum', label: 'Tổng hợp sản lượng' },
-    { key: 'dccd', label: 'In phiếu DCCD' }, { key: 'kho_son', label: '🎨 Kho sơn' }] },
+    { key: 'co_day', label: 'Sản lượng CO' }, { key: 'co_cho', label: 'Hàng chờ Coating' }, { key: 'prod_sum', label: 'Tổng hợp sản lượng' },
+    { key: 'dccd', label: 'In phiếu DCCD' }, { key: 'kho_son', label: '🎨 Kho sơn' }, { key: 'co_kk', label: 'Kiểm kê hàng chờ' }] },
   { key: 'ab', label: 'AB', tabs: [
     { key: 'ab_day', label: 'Sản lượng AB' }, { key: 'prod_sum', label: 'Tổng hợp sản lượng' }, { key: 'dccd', label: 'In phiếu DCCD' }] },
   { key: 'sorting', label: 'Sorting', tabs: [{ key: 'st_nhap', label: 'Nhập sản lượng' }, { key: 'st_cho', label: 'Hàng chờ Sorting' }, { key: 'st_cong', label: 'Hàng cong' }, { key: 'st_kk', label: 'Kiểm kê hàng chờ' }] },
@@ -189,10 +189,12 @@ export default function RegisterLayout({
   if (showDccdTab) tabs.push({ key: 'dccd', label: 'In phiếu DCCD', color: 'navy' });
   if (showCoDayTab) {
     tabs.push({ key: 'co_day', label: 'Sản lượng CO', color: 'red' });
+    tabs.push({ key: 'co_cho', label: 'Hàng chờ Coating', color: 'teal' });
     tabs.push({ key: 'ab_day', label: 'Sản lượng AB', color: 'red' });
     tabs.push({ key: 'prod_sum', label: 'Tổng hợp sản lượng', color: 'green' });
     // Kho sơn Coating (anh Hữu chốt 11/11/2026): cả bộ phận CO xem tồn; chỉ tổ trưởng xuất / sửa / huỷ
     tabs.push({ key: 'kho_son', label: '🎨 Kho sơn', color: 'navy' });
+    tabs.push({ key: 'co_kk', label: 'Kiểm kê Coating', color: 'teal' });
   }
   if (showStopsTab) tabs.push({ key: 'stops', label: 'Máy dừng hôm nay', color: 'red' });
   const moTabMayDung = () => {
@@ -376,6 +378,10 @@ export default function RegisterLayout({
       {activeTab === 'st_cho' && <StChoView key="st" ben="st" />}
 
       {activeTab === 'pk_cho' && <StChoView key="pk" ben="pk" />}
+
+      {activeTab === 'co_cho' && <StChoView key="co" ben="co" />}
+
+      {activeTab === 'co_kk' && <StKiemKeView key="co" ben="co" guiDuoc={isLeader} />}
 
       {activeTab === 'st_kk' && <StKiemKeView key="st" guiDuoc={isLeader} />}
 

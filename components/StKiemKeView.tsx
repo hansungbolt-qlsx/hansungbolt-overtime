@@ -1,6 +1,6 @@
 'use client';
 
-// KIỂM KÊ HÀNG CHỜ SORTING + PACKING (anh Hữu chốt 25/12/2026) — đi từng thùng, quét tem, sửa kg nếu lựa dở, Lưu.
+// KIỂM KÊ HÀNG CHỜ SORTING + PACKING + COATING (anh Hữu chốt 25/12/2026) — đi từng thùng, quét tem, sửa kg nếu lựa dở, Lưu.
 // Version do app chính mở / chốt; ở đây chỉ quét. 1 LOT tách 2 thùng (hư máy giữa chừng) → quét lại, chọn "Thùng khác".
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
@@ -15,7 +15,7 @@ const trong = (): Nhap => ({ editId: null, lotText: '', matTem: false, item: '',
 const kgHien = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
 const so = (s: string) => Number(s.trim().replace(',', '.'));
 
-const BEN = { st: { ten: 'Sorting', api: '/api/st-kk' }, pk: { ten: 'Packing', api: '/api/pk-kk' } } as const;
+const BEN = { st: { ten: 'Sorting', api: '/api/st-kk' }, pk: { ten: 'Packing', api: '/api/pk-kk' }, co: { ten: 'Coating', api: '/api/co-kk' } } as const;
 
 export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: keyof typeof BEN; guiDuoc?: boolean }) {
   const { ten, api } = BEN[ben];

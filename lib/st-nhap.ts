@@ -27,9 +27,11 @@ type LotRow = [number, string, number, number, string, string, string, string, n
 type TtRow = [number, number, string, number, number, number, number, number, number]; // id, xong, đã sang CĐ sau, đã kg, đã ea, số phiếu, còn kg, còn ea, đang chờ
 export type TepLot = { items: Item[]; nguon: Record<string, string>; may: [number, string, string, number][]; rpm: [number, number, string, number][]; lots: LotRow[] };
 /** ng / cong / noi: chỉ có khi app chính đã lên bản 26/12/2026. */
-export type TepDong = { tt: TtRow[]; phieu: DongPhieu[]; ng?: string[]; cong?: { ton: TonCong[]; phieu: DongCong[] }; noi?: Record<string, Noi89>; muon?: [number, number][]; pk?: PkRow[] | null; nguoi?: string[]; xoa?: [number, string, string][] };   // xoa: LOT bị bỏ khỏi hàng chờ [id, lý do, ngày]
+export type TepDong = { tt: TtRow[]; phieu: DongPhieu[]; ng?: string[]; cong?: { ton: TonCong[]; phieu: DongCong[] }; noi?: Record<string, Noi89>; muon?: [number, number][]; pk?: PkRow[] | null; co?: CoRow[] | null; nguoi?: string[]; xoa?: [number, string, string][] };   // xoa: LOT bị bỏ khỏi hàng chờ [id, lý do, ngày]
 /** Hàng chờ Packing app chính tính sẵn (pk_core.hang_cho): lot, mã, tên, nhóm, vào hàng chờ từ, từ ngày, chỉ thị, tổng EA, đã đóng EA, còn EA, còn kg. */
 type PkRow = [string, string, string, string, string, string, string, number, number, number, number];
+/** Hàng chờ Coating (ct_core.hang_cho): lot, mã, tên, nhóm, vào hàng chờ từ, ngày về, chỉ thị, tổng kg, đã Coating kg, còn EA, còn kg. */
+export type CoRow = PkRow;
 /** muon: LOT lần 1 đã Coating mà chưa có phiếu lựa [id, kg chưa có phiếu] → vẫn nhập được phiếu lần 1 muộn (st_core.lan_1_muon).
  *  LOT 89 → LOT xi mạ đã nối + gợi ý [LOT, EA, ngày về YYYYMMDD, khớp số lượng, đã nối đủ]. Lựa lần 2 bắt buộc chọn theo tem mới lưu được. */
 export type Noi89 = [string, [string, number, string, number, number][]];
@@ -133,6 +135,9 @@ export function choSorting(dl: DuLieuSt): LotCho[] {
 /** null = app chính chưa gửi hoặc chưa đọc được tem đóng gói ERP. */
 export function choPacking(dl: DuLieuSt): LotCho[] | null {
   return dl.d.pk?.map(([lot, ma, ten, nhom, nguon, ngay, saeji, tong, da, ea, kg]) => ({ lot, ma, ten, nhom, lan: 1, nguon, ngay, saeji, kg, ea, daLam: da > 0 ? `đã đóng ${soCho(da)} / ${soCho(tong)} EA` : '' })) ?? null;
+}
+export function choCoating(co: CoRow[]): LotCho[] {
+  return co.map(([lot, ma, ten, nhom, nguon, ngay, saeji, tong, da, ea, kg]) => ({ lot, ma, ten, nhom, lan: 1, nguon, ngay, saeji, kg, ea, daLam: da > 0 ? `đã Coating ${soCho(da, 1)} / ${soCho(tong, 1)} Kg` : '' }));
 }
 /** Gom theo mã + lần lựa, LOT cũ nhất trước. Tìm theo mã, tên, LOT (có hoặc không có gạch), chỉ thị. */
 export function gomCho(lots: LotCho[], tim: string): MaCho[] {

@@ -1,4 +1,4 @@
-// KIỂM KÊ HÀNG CHỜ SORTING + PACKING (anh Hữu chốt 25/12/2026). App chính mở version → điện thoại quét từng thùng → Gửi → app chính chốt.
+// KIỂM KÊ HÀNG CHỜ SORTING + PACKING (anh Hữu chốt 25/12/2026) + COATING (28/12/2026). App chính mở version → điện thoại quét từng thùng → Gửi → app chính chốt.
 // Ai dùng: tổ trưởng CO (anh Hiếu phụ trách luôn Sorting + đóng gói) + tổ Sorting + Packing ('ST', 28/12/2026).
 
 export const ST_KK_BUCKET = 'plan-files';
@@ -15,9 +15,9 @@ export function canKiemKeSt(s: { role: string; department: string | null } | nul
   return !!s && ((s.department === 'CO' && s.role === 'leader') || (s.department === 'ST' && (s.role === 'leader' || s.role === 'worker')));
 }
 
-/** Bấm Gửi kiểm kê: chỉ tổ trưởng. Nhân viên quét xong thì tổ trưởng xem lại rồi Gửi. */
-export function canGuiKk(s: { role: string; department: string | null } | null): boolean {
-  return canKiemKeSt(s) && s!.role === 'leader';
+/** Hàng chờ + kiểm kê Coating (anh Hữu 28/12/2026): cả tổ Coating. Bấm Gửi vẫn chỉ tổ trưởng. */
+export function canKiemKeCo(s: { role: string; department: string | null } | null): boolean {
+  return !!s && s.department === 'CO' && (s.role === 'leader' || s.role === 'worker');
 }
 
 /** { kk_id, items: [[mã, tên]], lots: [[lot, chỉ_số_mã, kg, 0|1|2]] } → Map */

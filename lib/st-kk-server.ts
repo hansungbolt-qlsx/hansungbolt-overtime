@@ -1,13 +1,15 @@
-// Kiểm kê hàng chờ Sorting + Packing (25/12/2026): cùng 1 cách làm, mỗi bên 2 bảng + 1 tệp riêng.
-// /api/st-kk/* và /api/pk-kk/* chỉ gọi các hàm ở đây với KK_SORTING / KK_PACKING.
+// Kiểm kê hàng chờ Sorting + Packing (25/12/2026) + Coating (28/12/2026): cùng 1 cách làm, mỗi bên 2 bảng + 1 tệp riêng.
+// /api/st-kk/*, /api/pk-kk/*, /api/co-kk/* chỉ gọi các hàm ở đây với KK_SORTING / KK_PACKING / KK_COATING.
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { ST_KK_BUCKET, canGuiKk, canKiemKeSt, cleanStLine, type StKk, type StLineIn } from '@/lib/st-kk';
+import { ST_KK_BUCKET, canKiemKeCo, canKiemKeSt, cleanStLine, type StKk, type StLineIn } from '@/lib/st-kk';
 
-export type BoKk = { kk: 'st_kk' | 'pk_kk'; lines: 'st_kk_lines' | 'pk_kk_lines'; tep: string };
-export const KK_SORTING: BoKk = { kk: 'st_kk', lines: 'st_kk_lines', tep: 'st-kk.json' };
-export const KK_PACKING: BoKk = { kk: 'pk_kk', lines: 'pk_kk_lines', tep: 'pk-kk.json' };
+/** vao = ai được quét. Bấm Gửi: người được quét mà là tổ trưởng. */
+export type BoKk = { kk: 'st_kk' | 'pk_kk' | 'co_kk'; lines: 'st_kk_lines' | 'pk_kk_lines' | 'co_kk_lines'; tep: string; vao: typeof canKiemKeSt };
+export const KK_SORTING: BoKk = { kk: 'st_kk', lines: 'st_kk_lines', tep: 'st-kk.json', vao: canKiemKeSt };
+export const KK_PACKING: BoKk = { kk: 'pk_kk', lines: 'pk_kk_lines', tep: 'pk-kk.json', vao: canKiemKeSt };
+export const KK_COATING: BoKk = { kk: 'co_kk', lines: 'co_kk_lines', tep: 'co-kk.json', vao: canKiemKeCo };
 
 const KK_COLS = 'id, so_ver, ngay, status, sent_at, sent_by_name';
 const LINE_COLS = 'id, lot_no, item_code, kg, thung, khu_vuc, note, created_by_name, created_at, updated_at';
@@ -47,7 +49,7 @@ export async function kkGet(b: BoKk, req: Request) {
   const session = await getSession();
   const id = Number(new URL(req.url).searchParams.get('id')) || 0;
   const admin = session?.role === 'admin';
-  if (!(admin || (!id && canKiemKeSt(session)))) return camVao();
+  if (!(admin || (!id && b.vao(session)))) return camVao();
   let kk;
   if (id) {
     const { data, error } = await supabaseAdmin.from(b.kk).select(KK_COLS).eq('id', id).maybeSingle();
@@ -108,7 +110,7 @@ export async function kkPut(bo: BoKk, req: Request) {
 // POST { kk_id } — bấm Gửi: báo app chính là đã quét xong
 export async function kkGui(bo: BoKk, req: Request) {
   const session = await getSession();
-  if (!canGuiKk(session)) return loi('Chỉ tổ trưởng được gửi kiểm kê', 403);
+  if (!bo.vao(session) || session!.role !== 'leader') return loi('Chỉ tổ trưởng được gửi kiểm kê', 403);
   const b = (await req.json().catch(() => null)) as { kk_id?: number } | null;
   const id = Number(b?.kk_id) || 0;
   const { count } = await supabaseAdmin.from(bo.lines).select('id', { count: 'exact', head: true }).eq('kk_id', id);
@@ -123,7 +125,7 @@ export async function kkGui(bo: BoKk, req: Request) {
 
 // Danh sách LOT của version đang mở — điện thoại tải 1 lần mỗi version rồi tra tại chỗ khi quét.
 export async function kkDanhSach(bo: BoKk) {
-  if (!canKiemKeSt(await getSession())) return camVao();
+  if (!bo.vao(await getSession())) return camVao();
   const { data, error } = await supabaseAdmin.storage.from(ST_KK_BUCKET).download(bo.tep);
   if (error || !data) return loi('Chưa có danh sách LOT', 404);
   return new NextResponse(await data.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -132,7 +134,7 @@ export async function kkDanhSach(bo: BoKk) {
 // POST { id?, kk_id, line, them_thung? } — ghi 1 thùng. id = khoá điện thoại tự sinh: gửi lại cùng id thì cập nhật đúng dòng đó, không thêm thùng. LOT đã quét mà không có them_thung → 409 kèm các thùng cũ để hỏi lại.
 export async function dongThem(bo: BoKk, req: Request) {
   const session = await getSession();
-  if (!canKiemKeSt(session)) return camVao();
+  if (!bo.vao(session)) return camVao();
   const b = (await req.json().catch(() => null)) as { id?: string; kk_id?: number; line?: StLineIn; them_thung?: boolean } | null;
   const kkId = Number(b?.kk_id) || 0;
   const c = cleanStLine(b?.line ?? {});
@@ -177,7 +179,7 @@ async function dongTheoId(bo: BoKk, id: string) {
 
 // PATCH { line } — sửa kg / khu vực / ghi chú (mã hàng chỉ với thùng mất tem). Số LOT không đổi: quét nhầm thì xoá rồi quét lại.
 export async function dongSua(bo: BoKk, id: string, req: Request) {
-  if (!canKiemKeSt(await getSession())) return camVao();
+  if (!bo.vao(await getSession())) return camVao();
   const cu = await dongTheoId(bo, id);
   if (!cu) return loi('Không tìm thấy dòng', 404);
   const b = (await req.json().catch(() => null)) as { line?: StLineIn } | null;
@@ -190,7 +192,7 @@ export async function dongSua(bo: BoKk, id: string, req: Request) {
 }
 
 export async function dongXoa(bo: BoKk, id: string) {
-  if (!canKiemKeSt(await getSession())) return camVao();
+  if (!bo.vao(await getSession())) return camVao();
   const cu = await dongTheoId(bo, id);
   if (!cu) return loi('Không tìm thấy dòng', 404);
   const dong = await moDeSua(bo, cu.kk_id);
