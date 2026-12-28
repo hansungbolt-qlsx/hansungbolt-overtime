@@ -4,7 +4,7 @@
 // (app/templates/sorting/nhap/nhap.html). Lưu → app chính lấy trong khoảng 1 phút, ghi phiếu, trả số phiếu hoặc lý do từ chối.
 import { useEffect, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
-import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OSoNguoi } from './StChung';
+import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OSo, OSoNguoi } from './StChung';
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
@@ -190,7 +190,7 @@ export default function StNhapView() {
   const the = 'bg-white rounded-xl shadow-sm border border-brand-surface-alt';
   const lab = 'block min-w-0 text-xs text-brand-navy';
   const oSo = (nhan: string, k: keyof O, tinh = false, cls = inp) => (
-    <label className={lab}>{nhan}<input inputMode="numeric" value={o[k] as string} onChange={doi(k, tinh)} onFocus={(e) => e.target.select()} className={cls} /></label>);
+    <label className={lab}>{nhan}<OSo value={o[k] as string} onChange={(v) => doi(k, tinh)({ target: { value: v } })} className={cls} /></label>);
 
   const dongCu = (p: Phieu) => (
     <div key={p.id} className="text-xs">{[ngayVn(p.ngay), p.so, p.kg ? `${nf(p.kg, 1)} Kg` : '', `${nf(p.ea)} EA`, dl?.may(p.may)?.[1], p.lai ? 'Chạy lại' : p.xong && '✓'].filter(Boolean).join(' · ')}</div>);
@@ -259,7 +259,7 @@ export default function StNhapView() {
         {goc && (
           <div className="space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
-              <ONgayGio lab={lab} nhan="Ngày sort" kieu="date" value={o.ngay} max={homNay()} onChange={doiNen('ngay')} />
+              <ONgayGio lab={lab} nhan="Ngày sort" noiBat kieu="date" value={o.ngay} max={homNay()} onChange={doiNen('ngay')} />
               <OSoNguoi lab={lab} value={o.nguoi} onChange={(v) => doi('nguoi')({ target: { value: v } })} />
               {dl.d.noi && <ChonNguoi className={`${lab} col-span-2`} inp={inp} toi={toi} nguoi={nguoi} value={o.vh} onChange={(vh) => setO((v) => ({ ...v, vh }))} />}
               <label className={`${lab} col-span-2`}>Thiết bị
@@ -287,7 +287,7 @@ export default function StNhapView() {
                 {phutLua && <div className="col-span-2 text-xs text-brand-navy">Thời gian lựa: {phutLua.length > 1 && `${phutLua.map(chuPhut).join(' + ')} = `}<b>{chuPhut(phutLua.reduce((a, b) => a + b, 0))}</b></div>}
                 {loiGio && (o.tu || o.den) && <div className="col-span-2 text-xs font-semibold text-red-600">{loiGio}</div>}
               </div>
-              <label className={lab}>Trọng lượng sort (Kg)<input inputMode="decimal" value={o.kg} onChange={(e) => doiKg(e.target.value)} onFocus={(e) => e.target.select()} className={key} /></label>
+              <label className={lab}>Trọng lượng sort (Kg)<OSo le value={o.kg} onChange={doiKg} className={key} /></label>
               {oSo('Số lượng (EA)', 'ea', true)}
               {oSo('NG đen đầu thân (EA)', 'ngDau', true)}
               {oSo('NG hàng lẫn (EA)', 'ngLan', true)}

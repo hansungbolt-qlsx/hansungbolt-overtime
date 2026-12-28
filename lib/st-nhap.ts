@@ -149,8 +149,18 @@ export const homNayVn = () => new Date(Date.now() + 7 * 3600_000).toISOString().
 const RE_NGAY = /^\d{4}-\d{2}-\d{2}$/, RE_GIO = /^([01]\d|2[0-3]):[0-5]\d$/;
 const phut = (a: string, b: string) => Number(b.slice(0, 2)) * 60 + Number(b.slice(3)) - Number(a.slice(0, 2)) * 60 - Number(a.slice(3));
 const congNgay = (s: string, n: number) => new Date(Date.parse(s) + n * 86400_000).toISOString().slice(0, 10);
+export const gioDung = (g: string) => RE_GIO.test(g);
+/** Gõ giờ bằng bàn phím số: '1530' → 15:30, '930' / '9:30' → 09:30. Chưa đủ số thì giữ nguyên phần đang gõ, không đoán ('153' → '15:3'). */
+export function goGio(s: string): string {
+  const t = s.trim().replace(/[.,hH\s]/g, ':'), m = /^(\d{1,2}):(\d{0,2})/.exec(t);
+  if (m) return m[2].length === 2 ? `${m[1].padStart(2, '0')}:${m[2]}` : m[0];
+  const d = t.replace(/\D/g, '').slice(0, 4);
+  if (d.length === 3 && d[0] > '2') return `0${d[0]}:${d.slice(1)}`;
+  return d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
+}
 /** Giờ lựa, cùng luật với app chính (st_gio.kiem). Trả câu lỗi, '' = đúng. LOT qua ngày: mỗi ngày đủ bắt đầu + kết thúc. */
 export function kiemGio(ngay: string, tu: string, den: string, truoc: Truoc[] | null): string {
+  if ([tu, den, ...(truoc ?? []).flatMap((t) => [t[1], t[2]])].some((g) => g && !RE_GIO.test(g))) return 'Giờ chưa đúng. Gõ đủ 4 số, ví dụ 1530 là 15:30';
   if (!truoc) return tu && den && phut(tu, den) <= 0 ? 'Giờ hoàn thành phải sau giờ bắt đầu. LOT bắt đầu từ hôm trước thì tích Qua ngày' : '';
   if (!tu || !den || truoc.some((t) => !t[1] || !t[2])) return 'LOT qua ngày phải nhập đủ giờ bắt đầu và kết thúc của từng ngày';
   if (new Set(truoc.map((t) => t[0])).size !== truoc.length || truoc.some((t) => !RE_NGAY.test(t[0]) || t[0] >= ngay || t[0] < congNgay(ngay, -31)))

@@ -4,6 +4,7 @@
 // Version do app chính mở / chốt; ở đây chỉ quét. 1 LOT tách 2 thùng (hư máy giữa chừng) → quét lại, chọn "Thùng khác".
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
+import { OSo } from './StChung';
 import { normalizeLot } from '@/lib/co-day';
 import { datDangNhapDo, kiemPhien } from '@/lib/dang-nhap-do';
 import { decodeStLots, lotHien, type StKk, type StLine, type StLot } from '@/lib/st-kk';
@@ -11,7 +12,7 @@ import { decodeStLots, lotHien, type StKk, type StLine, type StLot } from '@/lib
 type Nhap = { editId: string | null; lotText: string; matTem: boolean; item: string; kg: string; note: string; themThung: boolean; uid: string };
 /** uid = khoá của thùng đang nhập: mạng yếu bấm Lưu lại vẫn chỉ 1 dòng. */
 const trong = (): Nhap => ({ editId: null, lotText: '', matTem: false, item: '', kg: '', note: '', themThung: false, uid: crypto.randomUUID() });
-const kgHien = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+const kgHien = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
 const so = (s: string) => Number(s.trim().replace(',', '.'));
 
 const BEN = { st: { ten: 'Sorting', api: '/api/st-kk' }, pk: { ten: 'Packing', api: '/api/pk-kk' } } as const;
@@ -190,7 +191,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
 
           <div className="grid grid-cols-2 gap-2">
             <label className={`text-xs text-brand-navy ${khoaKg ? 'opacity-40' : ''}`}>Kg thực tế
-              <input disabled={khoaKg} value={n.kg} onChange={(e) => setN({ ...n, kg: e.target.value })} inputMode="decimal" className="w-full h-12 px-3 border-2 border-amber-400 rounded-md text-brand-navy font-bold text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-300" />
+              <OSo le disabled={khoaKg} value={n.kg} onChange={(kg) => setN({ ...n, kg })} className="w-full h-12 px-3 border-2 border-amber-400 rounded-md text-brand-navy font-bold text-base bg-white focus:outline-none focus:ring-2 focus:ring-amber-300" />
             </label>
             <label className="text-xs text-brand-navy">Khu vực (nếu có)
               <input value={khu} onChange={(e) => setKhu(e.target.value)} maxLength={60} className={inp} />

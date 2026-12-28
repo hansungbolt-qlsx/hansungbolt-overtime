@@ -3,7 +3,8 @@
 // HÀNG CONG trên điện thoại (anh Hữu 26/12/2026) — mục riêng trong Sorting, cùng luật với trang Hàng cong của app chính (st_cong.py).
 // Quản lý theo MÃ + kg chờ ép, không theo LOT xi mạ. Hàng đạt đóng gói bằng LOT tự tạo. Đếm tồn thực tế chỉ làm ở app chính.
 import { useEffect, useState } from 'react';
-import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio } from './StChung';
+import { toTitleCase } from '@/lib/format';
+import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OSo } from './StChung';
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
@@ -108,9 +109,9 @@ export default function StCongView() {
               <ChonNguoi className={`${lab} col-span-2`} inp={inp} toi={toi} nguoi={nguoi} value={o.vh} onChange={(vh) => setO((v) => ({ ...v, vh }))} />
               <ONgayGio lab={lab} nhan="Bắt đầu" kieu="time" value={o.tu} onChange={doi('tu')} />
               <ONgayGio lab={lab} nhan="Hoàn thành" kieu="time" value={o.den} onChange={doi('den')} />
-              {goc.loai === 'EP' ? <label className={`${lab} col-span-2`}>Đem ép (Kg)<input inputMode="decimal" value={o.ep} onChange={doi('ep')} className={key} /></label> : <>
-                <label className={lab}>Số lượng đạt (EA)<input inputMode="numeric" value={o.ok} onChange={doi('ok')} className={key} /></label>
-                <label className={lab}>Cong cuối (Kg)<input inputMode="decimal" value={o.cong} onChange={doi('cong')} className={key} /></label>
+              {goc.loai === 'EP' ? <label className={`${lab} col-span-2`}>Đem ép (Kg)<OSo le value={o.ep} onChange={(v) => doi('ep')({ target: { value: v } })} className={key} /></label> : <>
+                <label className={lab}>Số lượng đạt (EA)<OSo value={o.ok} onChange={(v) => doi('ok')({ target: { value: v } })} className={key} /></label>
+                <label className={lab}>Cong cuối (Kg)<OSo le value={o.cong} onChange={(v) => doi('cong')({ target: { value: v } })} className={key} /></label>
                 <label className={`${lab} col-span-2`}>LOT tự tạo (ghi lên thùng hàng đạt)<input value={lot} onChange={doi('lot')} inputMode="numeric" className={`${inp} font-mono font-bold`} /></label>
                 {trungLot && <div className="col-span-2 text-xs font-semibold text-amber-700">LOT này đã có phiếu, số đạt sẽ cộng thêm vào cùng LOT</div>}</>}
               <label className={`${lab} col-span-2`}>Ghi chú<input value={o.ghi} onChange={doi('ghi')} maxLength={300} className={inp} /></label>
@@ -139,7 +140,7 @@ export default function StCongView() {
                 <div key={p.id} className="px-4 py-2.5 text-sm border-b border-brand-surface-alt">
                   <div className="font-bold text-brand-navy">{TEN_CONG[p.loai]} · {p.ma}</div>
                   <div className="text-xs text-brand-navy">{luong(p.loai, p.ok, p.cong, p.ep)}{p.lot && ` · LOT ${lotHien(p.lot)}`}</div>
-                  <div className="text-xs text-brand-navy-soft">{[p.so, dl.may(p.may)?.[1], (p.tu || p.den) && `${p.tu}–${p.den}`, p.vh, p.ghi].filter(Boolean).join(' · ')}</div>
+                  <div className="text-xs text-brand-navy-soft">{[p.so, dl.may(p.may)?.[1], (p.tu || p.den) && `${p.tu}–${p.den}`, toTitleCase(p.vh), p.ghi].filter(Boolean).join(' · ')}</div>
                   {c ? <div className="text-xs font-semibold text-amber-700 mt-1">⏳ Đang chờ app chính {c.viec === 'xoa' ? 'xoá' : 'sửa'}</div> : p.loai !== 'DEM' && (
                     <div className="flex gap-6 mt-1">
                       <button type="button" onClick={() => mo({ loai: p.loai, phieu: p, thay: null, uid: crypto.randomUUID() }, tuPhieu(p))} disabled={busy} className="py-1 text-xs text-brand-teal font-semibold">Sửa</button>
