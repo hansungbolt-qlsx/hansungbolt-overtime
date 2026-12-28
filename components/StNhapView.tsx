@@ -8,7 +8,7 @@ import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OS
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
-import { chuanLot, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, soEa, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
+import { chuanLot, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, soEa, thieuGio, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
 
 type O = { ngay: string; may: string; nguoi: string; tu: string; den: string; kg: string; ea: string; ngDau: string; ngLan: string; ngKhac: string; ngGhi: string; ok: string; ghi: string;
   xong: boolean; qua: boolean; lyDo: string; quaNgay: boolean; truoc: Dong[]; vh: string | null; xm: string; hetCho: boolean };   // hetCho = đã xác nhận nhập LOT không còn trong hàng chờ · vh null = chủ tài khoản · xm = LOT xi mạ trên tem (hàng 89)
@@ -135,6 +135,8 @@ export default function StNhapView() {
     if (!goc) return;
     if (!goc.phieu && !x) return setErr(kq && !kq.ok ? kq.loi : 'Quét lại LOT');
     if (loiGio) return setErr(loiGio);
+    const thieu = thieuGio(o.tu, o.den, goc.phieu);
+    if (thieu) return setErr(thieu);
     const c = kiemNhap(duLieu(goc, o));
     if (!c.data) return setErr(c.loi!);
     const d = c.data;

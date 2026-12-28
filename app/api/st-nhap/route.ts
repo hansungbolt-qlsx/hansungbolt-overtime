@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
 import { ST_KK_BUCKET, canKiemKeSt } from '@/lib/st-kk';
-import { kiemCong, kiemNhap, type CongData, type NhapData } from '@/lib/st-nhap';
+import { kiemCong, kiemNhap, thieuGio, type CongData, type NhapData } from '@/lib/st-nhap';
 
 export const runtime = 'nodejs';
 
@@ -40,6 +40,8 @@ export async function POST(req: Request) {
   if (!b || !UUID.test(String(b.id)) || !['them', 'sua', 'xoa'].includes(String(b.viec))) return NextResponse.json({ error: 'Thiếu dữ liệu' }, { status: 400 });
   const c = kiem(b.data);
   if (!c.data) return NextResponse.json({ error: c.loi }, { status: 400 });
+  const thieu = b.viec === 'them' ? thieuGio(c.data.start_time, c.data.end_time) : '';      // máy còn mở bản cũ cũng bị chặn
+  if (thieu) return NextResponse.json({ error: thieu }, { status: 400 });
   if (b.viec !== 'them') {
     if (!Number.isInteger(b.entry_id) || !Number.isInteger(b.base_ver) || !c.data.entry_no) return NextResponse.json({ error: 'Thiếu số phiếu' }, { status: 400 });
     const { data: cu, error } = await supabaseAdmin.from('st_nhap_ops').select('id, data').eq('entry_id', b.entry_id!).in('status', ['cho', 'dang']).neq('id', b.id!);

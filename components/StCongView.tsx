@@ -8,7 +8,7 @@ import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OS
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
-import { TEN_CONG, homNayVn, kiemCong, soEa, lotCongMoi, type CongData, type LoaiCong, type Op, type PhieuCong } from '@/lib/st-nhap';
+import { TEN_CONG, homNayVn, kiemCong, soEa, thieuGio, lotCongMoi, type CongData, type LoaiCong, type Op, type PhieuCong } from '@/lib/st-nhap';
 
 type O = { ngay: string; ma: string; lot: string | null; may: string; tu: string; den: string; ok: string; cong: string; ep: string; vh: string | null; ghi: string };
 type Goc = { loai: LoaiCong; phieu: PhieuCong | null; thay: string | null; uid: string };
@@ -44,6 +44,8 @@ export default function StCongView() {
     if (!goc) return;
     const c = kiemCong(duLieu(goc, o)), g = goc;
     if (!c.data) return setErr(c.loi!);
+    const thieu = thieuGio(c.data.start_time, c.data.end_time, g.phieu);
+    if (thieu) return setErr(thieu);
     const d = c.data, con = ton.find((t) => t[0] === d.gdcode)?.[2] ?? 0;
     if (g.loai === 'EP' && !g.phieu && d.ep_kg > con + 0.05 && !confirm(`Kg đem ép lớn hơn số chờ ép: ${nf(d.ep_kg, 1)} > ${nf(con, 1)} Kg. Vẫn lưu?`)) return;
     void lam(async () => {
