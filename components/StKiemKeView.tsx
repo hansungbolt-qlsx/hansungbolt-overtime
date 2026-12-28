@@ -22,6 +22,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   const [kk, setKk] = useState<StKk | null | undefined>(undefined);      // undefined = đang tải
   const [lines, setLines] = useState<StLine[]>([]);
   const [cat, setCat] = useState<StDs | null>(null);
+  const [choCo, setChoCo] = useState<Map<string, boolean>>(new Map());      // kiểm kê Sorting: LOT còn chờ Coating → đã lựa lần 1?
   const [n, setN] = useState<Nhap>(trong);
   const [khu, setKhu] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,12 +54,25 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (kkId) void taiDs(); }, [kkId, taiDs]);
 
+  const taiChoCo = useCallback(async () => {
+    if (ben !== 'st') return;
+    try {
+      const r = await fetch(`${api}/coating`, { cache: 'no-store' });
+      if (r.ok) setChoCo(new Map((await r.json()).lots));
+    } catch { /* mất mạng: giữ danh sách cũ */ }
+  }, [ben, api]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { if (kkId) void taiChoCo(); }, [kkId, taiChoCo]);
+
   const key = n.matTem ? '' : normalizeLot(n.lotText);
   const du = key.length === 10;
   const lot = du ? cat?.lots.get(key) : undefined;
   // mã không có công đoạn Sorting → không nhận, báo ngay khi quét. Dòng đã lưu trước đó vẫn sửa / xoá được
   const maQuet = (n.matTem ? n.item : lot?.item ?? (du ? n.item : '')).trim().toUpperCase();
-  const cam = !n.editId && !!cat?.khongLua.has(maQuet);
+  const camMa = !n.editId && !!cat?.khongLua.has(maQuet);
+  // LOT còn chờ Coating mà không chờ lựa → không nhận. LOT Coating một phần vẫn có trong danh sách chờ (lot.cho) nên vẫn quét được
+  const camCo = !camMa && !n.editId && du && !lot?.cho && choCo.has(key);
+  const cam = camMa || camCo;
   const trung = du && !n.editId ? lines.filter((l) => l.lot_no === key) : [];
   const hoiTrung = !cam && trung.length > 0;
   const dangDo = !n.editId && !!(n.lotText || n.matTem);
@@ -67,6 +81,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   function nhapLot(text: string) {
     const k = normalizeLot(text);
     const l = k.length === 10 ? cat?.lots.get(k) : undefined;
+    if (choCo.has(k)) void taiChoCo();            // tổ Coating có thể vừa quét LOT này → hỏi lại máy chủ
     const daCo = lines.some((x) => x.lot_no === k);
     setMsg(''); setErr('');
     setN({ ...trong(), lotText: text, kg: l && l.kg > 0 && !daCo ? String(l.kg) : '' });
@@ -87,7 +102,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   function luu() {
     if (!kk) return;
     const kg = so(n.kg);
-    if (cam) return setErr(`Mã ${maQuet} không có công đoạn Sorting, không lưu ở đây`);
+    if (cam) return setErr(camCo ? `LOT ${lotHien(key)} đang chờ Coating, không lưu ở đây` : `Mã ${maQuet} không có công đoạn Sorting, không lưu ở đây`);
     if (!n.matTem && !du) return setErr('Số LOT phải đủ 10 số');
     if ((n.matTem || (!n.editId && cat && !lot)) && !n.item.trim()) return setErr('Chưa nhập mã hàng');
     if (!Number.isFinite(kg) || kg <= 0) return setErr('Trọng lượng phải lớn hơn 0');
@@ -171,8 +186,13 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
 
         {cam && (
           <div role="alert" className="rounded-md border-2 border-red-500 bg-red-50 px-3 py-3 space-y-2 text-red-700">
-            <div className="text-base font-bold">⛔ Không nhận: mã {maQuet} không có công đoạn Sorting</div>
-            <div className="text-sm">{du ? `LOT ${lotHien(key)} chưa được lưu. ` : ''}Thùng chờ đóng gói thì quét ở kiểm kê Packing.</div>
+            {camCo ? (<>
+              <div className="text-base font-bold">⛔ Không nhận: LOT {lotHien(key)} đang chờ Coating</div>
+              <div className="text-sm">{maQuet} · {choCo.get(key) ? 'đã lựa xong lần 1, chưa Coating' : 'chưa Coating'}. Nếu thùng này đã Coating: báo tổ Coating quét LOT trên app tăng ca, rồi quét lại ở đây.</div>
+            </>) : (<>
+              <div className="text-base font-bold">⛔ Không nhận: mã {maQuet} không có công đoạn Sorting</div>
+              <div className="text-sm">{du ? `LOT ${lotHien(key)} chưa được lưu. ` : ''}Thùng chờ đóng gói thì quét ở kiểm kê Packing.</div>
+            </>)}
             <button type="button" onClick={() => setN(trong())} className="w-full min-h-[44px] rounded-lg border border-red-400 bg-white text-sm font-bold">Bỏ qua, quét thùng khác</button>
           </div>
         )}
