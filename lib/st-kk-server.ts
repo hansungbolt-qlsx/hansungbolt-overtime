@@ -145,6 +145,44 @@ export async function kkDanhSach(bo: BoKk) {
   return new NextResponse(ds, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
+async function docTep<T>(ten: string): Promise<T | null> {
+  const f = await supabaseAdmin.storage.from(ST_KK_BUCKET).download(ten);
+  return f.error || !f.data ? null : ((JSON.parse(await f.data.text()) as { d: T }).d);
+}
+
+// LOT đang ở công đoạn KHÁC, điện thoại không nhận khi kiểm kê (anh Hữu 28/12/2026). Theo hàng chờ app chính gửi mỗi khi đổi, chỉ đọc.
+// Sorting: còn chờ Coating (co1 = đã lựa lần 1, co0) · đã lựa xong, chờ Packing (pk). LOT tổ Coating đã quét trên app này (kể cả phiếu chưa Gửi) = Coating rồi → bỏ khỏi co.
+// Coating: đã Coating, đang chờ lựa (st) · chờ Packing (pk).
+// LOT nằm ở 2 nơi (lựa / Coating một phần) có cờ chờ trong danh sách version → điện thoại vẫn nhận. Đọc không được → lỗi, điện thoại không chặn.
+export async function kkSaiCho(bo: BoKk) {
+  if (!bo.vao(await getSession())) return camVao();
+  const d = await docTep<{ co?: unknown[][] | null; pk?: unknown[][] | null; tt?: number[][] }>('st-nhap-dong.json');
+  if (!d) return loi('Chưa có hàng chờ', 404);
+  const out = new Map<string, string>();
+  for (const r of d.pk ?? []) if (r[4] !== 'Lựa một phần') out.set(String(r[0]), 'pk');
+  if (bo.kk === 'st_kk') {
+    const co = (d.co ?? []).map((r) => [String(r[0]), r[4] === 'Đã lựa xong' ? 'co1' : 'co0'] as const);
+    const daQuet = new Set<string>();
+    if (co.length) {
+      const l = await supabaseAdmin.from('co_day_lines').select('slip_id, lot_no').in('lot_no', co.map((r) => r[0]));
+      if (l.error) return loi(l.error.message, 500);
+      if (l.data.length) {
+        const s = await supabaseAdmin.from('co_day_slips').select('id').eq('stage', '86').in('id', [...new Set(l.data.map((r) => r.slip_id))]);
+        if (s.error) return loi(s.error.message, 500);
+        const phieu = new Set(s.data.map((r) => r.id));
+        for (const r of l.data) if (phieu.has(r.slip_id)) daQuet.add(r.lot_no);
+      }
+    }
+    for (const [lot, vi] of co) if (!daQuet.has(lot)) out.set(lot, vi);
+  } else {
+    const t = await docTep<{ lots: unknown[][] }>('st-nhap-lot.json');
+    if (!t) return loi('Chưa có danh sách LOT', 404);
+    const cho = new Set((d.tt ?? []).filter((r) => r[8]).map((r) => r[0]));
+    for (const r of t.lots) if (r[4] === 'CO' && cho.has(r[0] as number)) out.set(String(r[1]), 'st');
+  }
+  return NextResponse.json({ lots: [...out] }, { headers: { 'cache-control': 'no-store' } });
+}
+
 // POST { id?, kk_id, line } — ghi 1 thùng. id = khoá điện thoại tự sinh: gửi lại cùng id thì cập nhật đúng dòng đó, không thêm thùng. LOT đã quét mà không có them_thung → 409 kèm các thùng cũ để hỏi lại.
 export async function dongThem(bo: BoKk, req: Request) {
   const session = await getSession();

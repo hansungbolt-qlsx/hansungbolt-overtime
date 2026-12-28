@@ -22,7 +22,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   const [kk, setKk] = useState<StKk | null | undefined>(undefined);      // undefined = đang tải
   const [lines, setLines] = useState<StLine[]>([]);
   const [cat, setCat] = useState<StDs | null>(null);
-  const [choCo, setChoCo] = useState<Map<string, boolean>>(new Map());      // kiểm kê Sorting: LOT còn chờ Coating → đã lựa lần 1?
+  const [saiCho, setSaiCho] = useState<Map<string, string>>(new Map());      // LOT đang ở công đoạn khác → vì sao (kkSaiCho)
   const [n, setN] = useState<Nhap>(trong);
   const [khu, setKhu] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,15 +54,15 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (kkId) void taiDs(); }, [kkId, taiDs]);
 
-  const taiChoCo = useCallback(async () => {
-    if (ben !== 'st') return;
+  const taiSaiCho = useCallback(async () => {
+    if (ben === 'pk') return;
     try {
-      const r = await fetch(`${api}/coating`, { cache: 'no-store' });
-      if (r.ok) setChoCo(new Map((await r.json()).lots));
+      const r = await fetch(`${api}/sai-cho`, { cache: 'no-store' });
+      if (r.ok) setSaiCho(new Map((await r.json()).lots));
     } catch { /* mất mạng: giữ danh sách cũ */ }
   }, [ben, api]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { if (kkId) void taiChoCo(); }, [kkId, taiChoCo]);
+  useEffect(() => { if (kkId) void taiSaiCho(); }, [kkId, taiSaiCho]);
 
   const key = n.matTem ? '' : normalizeLot(n.lotText);
   const du = key.length === 10;
@@ -70,9 +70,10 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   // mã không có công đoạn Sorting → không nhận, báo ngay khi quét. Dòng đã lưu trước đó vẫn sửa / xoá được
   const maQuet = (n.matTem ? n.item : lot?.item ?? (du ? n.item : '')).trim().toUpperCase();
   const camMa = !n.editId && !!cat?.khongLua.has(maQuet);
-  // LOT còn chờ Coating mà không chờ lựa → không nhận. LOT Coating một phần vẫn có trong danh sách chờ (lot.cho) nên vẫn quét được
-  const camCo = !camMa && !n.editId && du && !lot?.cho && choCo.has(key);
-  const cam = camMa || camCo;
+  // LOT đang ở công đoạn khác → không nhận. LOT lựa / Coating một phần vẫn có trong danh sách chờ (lot.cho) nên vẫn quét được
+  const vi = !camMa && !n.editId && du && !lot?.cho ? saiCho.get(key) : undefined;
+  const cam = camMa || !!vi;
+  const dangO = vi === 'pk' ? 'Packing' : vi === 'st' ? 'Sorting' : 'Coating';
   const trung = du && !n.editId ? lines.filter((l) => l.lot_no === key) : [];
   const hoiTrung = !cam && trung.length > 0;
   const dangDo = !n.editId && !!(n.lotText || n.matTem);
@@ -81,7 +82,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   function nhapLot(text: string) {
     const k = normalizeLot(text);
     const l = k.length === 10 ? cat?.lots.get(k) : undefined;
-    if (choCo.has(k)) void taiChoCo();            // tổ Coating có thể vừa quét LOT này → hỏi lại máy chủ
+    if (saiCho.has(k)) void taiSaiCho();          // LOT có thể vừa đổi công đoạn → hỏi lại máy chủ
     const daCo = lines.some((x) => x.lot_no === k);
     setMsg(''); setErr('');
     setN({ ...trong(), lotText: text, kg: l && l.kg > 0 && !daCo ? String(l.kg) : '' });
@@ -102,9 +103,10 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   function luu() {
     if (!kk) return;
     const kg = so(n.kg);
-    if (cam) return setErr(camCo ? `LOT ${lotHien(key)} đang chờ Coating, không lưu ở đây` : `Mã ${maQuet} không có công đoạn Sorting, không lưu ở đây`);
+    if (cam) return setErr(vi ? `LOT ${lotHien(key)} đang chờ ${dangO}, không lưu ở đây` : `Mã ${maQuet} không có công đoạn Sorting, không lưu ở đây`);
     if (!n.matTem && !du) return setErr('Số LOT phải đủ 10 số');
     if ((n.matTem || (!n.editId && cat && !lot)) && !n.item.trim()) return setErr('Chưa nhập mã hàng');
+    if (ben === 'co' && !n.editId && cat && !lot && !cat.codes.some((c) => c.toUpperCase() === maQuet)) return setErr(`Mã ${maQuet} không có công đoạn Coating, không lưu ở đây`);
     if (!Number.isFinite(kg) || kg <= 0) return setErr('Trọng lượng phải lớn hơn 0');
     const tong = kg + trung.reduce((s, l) => s + l.kg, 0);
     if (lot && lot.kg > 0 && tong > lot.kg + 0.001 && !confirm(`Tổng ${kgHien(tong)} Kg lớn hơn kg của LOT (${kgHien(lot.kg)} Kg). Vẫn lưu?`)) return;
@@ -186,9 +188,12 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
 
         {cam && (
           <div role="alert" className="rounded-md border-2 border-red-500 bg-red-50 px-3 py-3 space-y-2 text-red-700">
-            {camCo ? (<>
-              <div className="text-base font-bold">⛔ Không nhận: LOT {lotHien(key)} đang chờ Coating</div>
-              <div className="text-sm">{maQuet} · {choCo.get(key) ? 'đã lựa xong lần 1, chưa Coating' : 'chưa Coating'}. Nếu thùng này đã Coating: báo tổ Coating quét LOT trên app tăng ca, rồi quét lại ở đây.</div>
+            {vi ? (<>
+              <div className="text-base font-bold">⛔ Không nhận: LOT {lotHien(key)} đang chờ {dangO}</div>
+              <div className="text-sm">{[maQuet, { co1: 'đã lựa xong lần 1, chưa Coating', co0: 'chưa Coating', st: 'đã Coating', pk: ben === 'st' ? 'đã lựa xong' : 'đã Coating' }[vi]].filter(Boolean).join(' · ')}. {
+                vi === 'pk' && ben === 'st' ? 'Nếu còn hàng chưa lựa: sửa phiếu Sorting, bỏ tích Hoàn thành, rồi quét lại ở đây.'
+                : ben === 'st' ? 'Nếu thùng này đã Coating: báo tổ Coating quét LOT trên app tăng ca, rồi quét lại ở đây.'
+                : 'Nếu còn hàng chưa Coating: báo QLSX kiểm lại số kg phiếu Coating.'}</div>
             </>) : (<>
               <div className="text-base font-bold">⛔ Không nhận: mã {maQuet} không có công đoạn Sorting</div>
               <div className="text-sm">{du ? `LOT ${lotHien(key)} chưa được lưu. ` : ''}Thùng chờ đóng gói thì quét ở kiểm kê Packing.</div>
