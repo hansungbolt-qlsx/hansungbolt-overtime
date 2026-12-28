@@ -55,12 +55,11 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   useEffect(() => { if (kkId) void taiDs(); }, [kkId, taiDs]);
 
   const taiSaiCho = useCallback(async () => {
-    if (ben === 'pk') return;
     try {
       const r = await fetch(`${api}/sai-cho`, { cache: 'no-store' });
       if (r.ok) setSaiCho(new Map((await r.json()).lots));
     } catch { /* mất mạng: giữ danh sách cũ */ }
-  }, [ben, api]);
+  }, [api]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (kkId) void taiSaiCho(); }, [kkId, taiSaiCho]);
 
@@ -192,7 +191,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
               <div className="text-base font-bold">⛔ Không nhận: LOT {lotHien(key)} đang chờ {dangO}</div>
               <div className="text-sm">{[maQuet, { co1: 'đã lựa xong lần 1, chưa Coating', co0: 'chưa Coating', st: 'đã Coating', pk: ben === 'st' ? 'đã lựa xong' : 'đã Coating' }[vi]].filter(Boolean).join(' · ')}. {
                 vi === 'pk' && ben === 'st' ? 'Nếu còn hàng chưa lựa: sửa phiếu Sorting, bỏ tích Hoàn thành, rồi quét lại ở đây.'
-                : ben === 'st' ? 'Nếu thùng này đã Coating: báo tổ Coating quét LOT trên app tăng ca, rồi quét lại ở đây.'
+                : vi !== 'pk' && vi !== 'st' ? 'Nếu thùng này đã Coating: báo tổ Coating quét LOT trên app tăng ca, rồi quét lại ở đây.'
                 : 'Nếu còn hàng chưa Coating: báo QLSX kiểm lại số kg phiếu Coating.'}</div>
             </>) : (<>
               <div className="text-base font-bold">⛔ Không nhận: mã {maQuet} không có công đoạn Sorting</div>

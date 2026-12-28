@@ -153,14 +153,15 @@ async function docTep<T>(ten: string): Promise<T | null> {
 // LOT đang ở công đoạn KHÁC, điện thoại không nhận khi kiểm kê (anh Hữu 28/12/2026). Theo hàng chờ app chính gửi mỗi khi đổi, chỉ đọc.
 // Sorting: còn chờ Coating (co1 = đã lựa lần 1, co0) · đã lựa xong, chờ Packing (pk). LOT tổ Coating đã quét trên app này (kể cả phiếu chưa Gửi) = Coating rồi → bỏ khỏi co.
 // Coating: đã Coating, đang chờ lựa (st) · chờ Packing (pk).
+// Packing (anh Hữu 29/12/2026): còn chờ Coating (co1 / co0), tổ Coating chưa quét. LOT Coating một phần đã sang chờ Packing / chờ lựa thì vẫn nhận.
 // LOT nằm ở 2 nơi (lựa / Coating một phần) có cờ chờ trong danh sách version → điện thoại vẫn nhận. Đọc không được → lỗi, điện thoại không chặn.
 export async function kkSaiCho(bo: BoKk) {
   if (!bo.vao(await getSession())) return camVao();
   const d = await docTep<{ co?: unknown[][] | null; pk?: unknown[][] | null; tt?: number[][] }>('st-nhap-dong.json');
   if (!d) return loi('Chưa có hàng chờ', 404);
   const out = new Map<string, string>();
-  for (const r of d.pk ?? []) if (r[4] !== 'Lựa một phần') out.set(String(r[0]), 'pk');
-  if (bo.kk === 'st_kk') {
+  if (bo.kk !== 'pk_kk') for (const r of d.pk ?? []) if (r[4] !== 'Lựa một phần') out.set(String(r[0]), 'pk');
+  if (bo.kk !== 'co_kk') {
     const co = (d.co ?? []).map((r) => [String(r[0]), r[4] === 'Đã lựa xong' ? 'co1' : 'co0'] as const);
     const daQuet = new Set<string>();
     if (co.length) {
@@ -174,11 +175,15 @@ export async function kkSaiCho(bo: BoKk) {
       }
     }
     for (const [lot, vi] of co) if (!daQuet.has(lot)) out.set(lot, vi);
-  } else {
+  }
+  if (bo.kk !== 'st_kk') {
     const t = await docTep<{ lots: unknown[][] }>('st-nhap-lot.json');
     if (!t) return loi('Chưa có danh sách LOT', 404);
     const cho = new Set((d.tt ?? []).filter((r) => r[8]).map((r) => r[0]));
-    for (const r of t.lots) if (r[4] === 'CO' && cho.has(r[0] as number)) out.set(String(r[1]), 'st');
+    if (bo.kk === 'pk_kk') {
+      for (const r of d.pk ?? []) out.delete(String(r[0]));
+      for (const r of t.lots) if (r[4] === 'CO' && cho.has(r[0] as number)) out.delete(String(r[1]));
+    } else for (const r of t.lots) if (r[4] === 'CO' && cho.has(r[0] as number)) out.set(String(r[1]), 'st');
   }
   return NextResponse.json({ lots: [...out] }, { headers: { 'cache-control': 'no-store' } });
 }
