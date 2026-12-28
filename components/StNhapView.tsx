@@ -114,8 +114,8 @@ export default function StNhapView() {
   const boDong = (i: number) => setO((v) => { const truoc = v.truoc.filter((_, j) => j !== i); return { ...v, truoc, quaNgay: truoc.length > 0 }; });
   const truocCua = (v: O) => (v.quaNgay ? v.truoc.map((t): [string, string, string] => [t.d, t.a, t.b]) : []);
   const denTu = denMacDinh(o.ngay, !!goc && !goc.phieu, st.bayGio), denHien = o.den || denTu;      // để trống = lấy giờ lúc bấm Lưu
-  // Để trống Bắt đầu = giờ hoàn thành của thùng trước trên cùng thiết bị. Thủ công nhiều người lựa song song, LOT qua ngày bắt đầu từ hôm trước → không tự lấy
-  const tuDuoc = !!goc && !goc.phieu && !!o.may && !o.quaNgay && dl?.l.may.find((m) => String(m[0]) === o.may)?.[2] !== 'TAY';
+  // Để trống Bắt đầu = giờ hoàn thành của thùng trước trên cùng thiết bị, kể cả Thủ công (anh Hữu 28/12/2026). LOT qua ngày bắt đầu từ hôm trước → không tự lấy
+  const tuDuoc = !!goc && !goc.phieu && !!o.may && !o.quaNgay, laTay = dl?.l.may.find((m) => String(m[0]) === o.may)?.[2] === 'TAY';
   const tuCua = (v: O, den: string) => (!tuDuoc ? '' : tuMacDinh(gioCacMay(dl, st.ops, [goc?.thay, goc?.uid]), Number(v.may), v.ngay, den));
   const tuTu = tuCua(o, denHien), tuHien = o.tu || tuTu;
   const loiGio = kiemGio(o.ngay, tuHien, denHien, o.quaNgay ? truocCua(o) : null);
@@ -297,7 +297,7 @@ export default function StNhapView() {
                 ))}
                 <ONgayGio lab={lab} nhan={o.quaNgay ? 'Hôm nay: bắt đầu' : 'Bắt đầu'} kieu="time" value={o.tu} macDinh={tuTu} onChange={doi('tu')} />
                 <ONgayGio lab={lab} nhan={o.quaNgay ? 'Hôm nay: kết thúc' : 'Hoàn thành'} kieu="time" value={o.den} macDinh={denTu} onChange={doi('den')} />
-                {tuTu && !o.tu && <div className="col-span-2 text-xs text-brand-navy-soft">Giờ bắt đầu theo thùng trước của thiết bị này: <b>{tuTu}</b>. Có nghỉ hoặc dừng máy thì gõ lại giờ.</div>}
+                {tuTu && !o.tu && <div className="col-span-2 text-xs text-brand-navy-soft">Giờ bắt đầu theo {laTay ? 'lần lựa Thủ công trước' : 'thùng trước của thiết bị này'}: <b>{tuTu}</b>. Có nghỉ hoặc {laTay ? 'lựa song song' : 'dừng máy'} thì gõ lại giờ.</div>}
                 {tuDuoc && !tuTu && !o.tu && <div className="col-span-2 text-xs text-brand-navy-soft">Thùng đầu tiên trong ngày của thiết bị này: gõ giờ bắt đầu. Làm dở từ hôm trước thì tích Qua ngày.</div>}
                 {denTu && !o.den && <div className="col-span-2 text-xs text-brand-navy-soft">Giờ hoàn thành tự lấy lúc bấm Lưu phiếu. Xong sớm hơn thì gõ lại giờ.</div>}
                 {phutLua && <div className="col-span-2 text-xs text-brand-navy">Thời gian lựa: {phutLua.length > 1 && `${phutLua.map(chuPhut).join(' + ')} = `}<b>{chuPhut(phutLua.reduce((a, b) => a + b, 0))}</b></div>}

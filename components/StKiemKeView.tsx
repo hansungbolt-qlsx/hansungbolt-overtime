@@ -134,7 +134,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   const chua = useMemo(() => canKiem.filter((l) => !daQuet.has(l.lot)).sort((a, b) => a.item.localeCompare(b.item) || a.lot.localeCompare(b.lot)), [canKiem, daQuet]);
 
   function gui() {
-    if (!kk || !confirm(`Gửi kiểm kê Ver ${kk.so_ver}: ${lines.length} thùng?${chua.length ? `\n\nCòn ${chua.length} LOT trong danh sách chờ CHƯA quét. App chính sẽ đề xuất xoá các LOT này.` : ''}`)) return;
+    if (!kk || !confirm(`Gửi kiểm kê Ver ${kk.so_ver}: ${lines.length} thùng?${chua.length ? `\n\nCòn ${chua.length} LOT trong danh sách chờ CHƯA quét. Khi chốt, các LOT này sẽ rời hàng chờ.` : ''}`)) return;
     void lam(async () => { const j = await goi(api, 'POST', { kk_id: kk.id }); return `✓ Đã gửi ${j.n} thùng sang app chính`; });
   }
 
@@ -264,6 +264,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
             </div>
           ))}
           {xem === 'da' && !lines.length && <p className="p-5 text-sm text-brand-navy-soft text-center">Chưa quét thùng nào.</p>}
+          {xem === 'chua' && chua.length > 0 && <p className="px-4 py-2.5 text-xs text-amber-800 bg-amber-50">LOT chưa quét sẽ rời hàng chờ khi app chính chốt. Thùng còn thật thì quét để giữ lại.</p>}
           {xem === 'chua' && chua.map((l) => (
             <div key={l.lot} className="px-4 py-2 text-sm flex items-center justify-between gap-2">
               <div><b className="text-brand-navy">{lotHien(l.lot)}</b> <span className="text-xs text-brand-navy-soft">{l.item}</span></div>

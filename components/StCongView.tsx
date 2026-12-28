@@ -34,9 +34,9 @@ export default function StCongView() {
   const lot = o.lot ?? lotHien(lotCongMoi(o.ngay, lotDung));
   const trungLot = goc && !goc.phieu && goc.loai !== 'EP' && lotDung.includes(lot.replace(/\D/g, ''));
   const moTa = (c: Op<CongData>) => `${c.viec === 'them' ? '' : c.viec === 'sua' ? `Sửa ${c.data.entry_no} · ` : `Xoá ${c.data.entry_no} · `}${TEN_CONG[c.data.loai]} · ${c.data.gdcode} · ${luong(c.data.loai, c.data.ok_ea, c.data.cong_kg, c.data.ep_kg)}`;
-  // Để trống Bắt đầu = giờ hoàn thành của thùng trước trên cùng thiết bị, như màn Nhập sản lượng (Thủ công, Ép thẳng: tự gõ)
+  // Để trống Bắt đầu = giờ hoàn thành của thùng trước trên cùng thiết bị, như màn Nhập sản lượng (Ép thẳng: tự gõ)
   const denTu = denMacDinh(o.ngay, !!goc && !goc.phieu, bayGio);
-  const tuDuoc = !!goc && !goc.phieu && goc.loai !== 'EP' && !!o.may && dl.l.may.find((m) => String(m[0]) === o.may)?.[2] !== 'TAY';
+  const tuDuoc = !!goc && !goc.phieu && goc.loai !== 'EP' && !!o.may, laTay = dl.l.may.find((m) => String(m[0]) === o.may)?.[2] === 'TAY';
   const tuCua = (v: O, den: string) => (tuDuoc ? tuMacDinh(gioCacMay(dl, tatCa, [goc?.thay, goc?.uid]), Number(v.may), v.ngay, den) : '');
   const tuTu = tuCua(o, o.den || denTu);
   const lamLai = () => { setGoc(null); setO(trong()); };
@@ -117,7 +117,7 @@ export default function StCongView() {
               <ChonNguoi className={`${lab} col-span-2`} inp={inp} toi={toi} nguoi={nguoi} value={o.vh} onChange={(vh) => setO((v) => ({ ...v, vh }))} />
               <ONgayGio lab={lab} nhan="Bắt đầu" kieu="time" value={o.tu} macDinh={tuTu} onChange={doi('tu')} />
               <ONgayGio lab={lab} nhan="Hoàn thành" kieu="time" value={o.den} macDinh={denTu} onChange={doi('den')} />
-              {tuTu && !o.tu && <div className="col-span-2 text-xs text-brand-navy-soft">Giờ bắt đầu theo thùng trước của thiết bị này: <b>{tuTu}</b>. Có nghỉ hoặc dừng máy thì gõ lại giờ.</div>}
+              {tuTu && !o.tu && <div className="col-span-2 text-xs text-brand-navy-soft">Giờ bắt đầu theo {laTay ? 'lần lựa Thủ công trước' : 'thùng trước của thiết bị này'}: <b>{tuTu}</b>. Có nghỉ hoặc {laTay ? 'lựa song song' : 'dừng máy'} thì gõ lại giờ.</div>}
               {tuDuoc && !tuTu && !o.tu && <div className="col-span-2 text-xs text-brand-navy-soft">Thùng đầu tiên trong ngày của thiết bị này: gõ giờ bắt đầu.</div>}
               {!o.den && denTu && <div className="col-span-2 text-xs text-brand-navy-soft">Giờ hoàn thành tự lấy lúc bấm Lưu phiếu. Xong sớm hơn thì gõ lại giờ.</div>}
               {goc.loai === 'EP' ? <label className={`${lab} col-span-2`}>Đem ép (Kg)<OSo le value={o.ep} onChange={(v) => doi('ep')({ target: { value: v } })} className={key} /></label> : <>
