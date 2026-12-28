@@ -52,6 +52,7 @@ export function useStNhap() {
     } catch (e) { setNhip((n) => n ?? null); setErr((e as Error).message || 'Không tải được, thử lại'); }
     finally { dangTai.current = false; }
   }, []);
+  useEffect(() => { const t = setInterval(() => setBayGio(Date.now()), 20_000); return () => clearInterval(t); }, []);      // ô Hoàn thành hiện giờ hiện tại
   const coCho = ops.some((x) => x.status === 'cho' || x.status === 'dang');
   useEffect(() => {
     void load();

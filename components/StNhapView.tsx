@@ -8,7 +8,7 @@ import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OS
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
-import { chuanLot, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, soEa, thieuGio, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
+import { chuanLot, denMacDinh, goiYTruoc, hienGio, kiemGio, kiemNhap, phutTungNgay, soEa, thieuGio, type KqTra, type LotInfo, type NhapData, type Op, type Phieu } from '@/lib/st-nhap';
 
 type O = { ngay: string; may: string; nguoi: string; tu: string; den: string; kg: string; ea: string; ngDau: string; ngLan: string; ngKhac: string; ngGhi: string; ok: string; ghi: string;
   xong: boolean; qua: boolean; lyDo: string; quaNgay: boolean; truoc: Dong[]; vh: string | null; xm: string; hetCho: boolean };   // hetCho = đã xác nhận nhập LOT không còn trong hàng chờ · vh null = chủ tài khoản · xm = LOT xi mạ trên tem (hàng 89)
@@ -113,8 +113,9 @@ export default function StNhapView() {
   const themNgay = () => setO((v) => { const g = goiY(v, v.truoc[0]?.d || v.ngay); return { ...v, truoc: [{ d: g.ngay, a: g.tu, b: '' }, ...v.truoc] }; });
   const boDong = (i: number) => setO((v) => { const truoc = v.truoc.filter((_, j) => j !== i); return { ...v, truoc, quaNgay: truoc.length > 0 }; });
   const truocCua = (v: O) => (v.quaNgay ? v.truoc.map((t): [string, string, string] => [t.d, t.a, t.b]) : []);
-  const loiGio = kiemGio(o.ngay, o.tu, o.den, o.quaNgay ? truocCua(o) : null);
-  const phutLua = !loiGio && o.tu && o.den ? phutTungNgay(o.tu, o.den, truocCua(o)) : null;
+  const denTu = denMacDinh(o.ngay, !!goc && !goc.phieu, st.bayGio), denHien = o.den || denTu;      // để trống = lấy giờ lúc bấm Lưu
+  const loiGio = kiemGio(o.ngay, o.tu, denHien, o.quaNgay ? truocCua(o) : null);
+  const phutLua = !loiGio && o.tu && denHien ? phutTungNgay(o.tu, denHien, truocCua(o)) : null;
 
   const uocTinh = (() => {
     if (!dl || !goc || !o.may || !x) return '';
@@ -134,10 +135,10 @@ export default function StNhapView() {
   function luu() {
     if (!goc) return;
     if (!goc.phieu && !x) return setErr(kq && !kq.ok ? kq.loi : 'Quét lại LOT');
-    if (loiGio) return setErr(loiGio);
-    const thieu = thieuGio(o.tu, o.den, goc.phieu);
-    if (thieu) return setErr(thieu);
-    const c = kiemNhap(duLieu(goc, o));
+    const v = { ...o, den: o.den || denMacDinh(o.ngay, !goc.phieu) };
+    const loi = thieuGio(v.tu, v.den, goc.phieu) || kiemGio(v.ngay, v.tu, v.den, v.quaNgay ? truocCua(v) : null);
+    if (loi) return setErr(loi);
+    const c = kiemNhap(duLieu(goc, v));
     if (!c.data) return setErr(c.loi!);
     const d = c.data;
     if (noi && (d.lot_xm ?? '').length !== 10) return setErr('Chưa chọn LOT xi mạ ghi trên tem');
@@ -155,6 +156,7 @@ export default function StNhapView() {
       if (d.input_kg >= con - 0.0005) return setErr(`LOT còn hàng chưa lựa thì Trọng lượng sort phải nhỏ hơn số còn chờ (${nf(Math.max(con, 0), 1)} Kg)`);
     }
     const g = goc;
+    setO((y) => ({ ...y, den: v.den }));             // mạng chập chờn phải bấm Lưu lại: giữ giờ của lần bấm đầu
     void lam(async () => {
       await gui({ id: g.uid, viec: g.phieu ? 'sua' : 'them', entry_id: g.phieu?.id, base_ver: g.phieu?.ver, data: d, thay: g.thay ?? undefined }, g.uid);
       lamLai();
@@ -290,7 +292,8 @@ export default function StNhapView() {
                   </div>
                 ))}
                 <ONgayGio lab={lab} nhan={o.quaNgay ? 'Hôm nay: bắt đầu' : 'Bắt đầu'} kieu="time" value={o.tu} onChange={doi('tu')} />
-                <ONgayGio lab={lab} nhan={o.quaNgay ? 'Hôm nay: kết thúc' : 'Hoàn thành'} kieu="time" value={o.den} onChange={doi('den')} />
+                <ONgayGio lab={lab} nhan={o.quaNgay ? 'Hôm nay: kết thúc' : 'Hoàn thành'} kieu="time" value={o.den} macDinh={denTu} onChange={doi('den')} />
+                {denTu && !o.den && <div className="col-span-2 text-xs text-brand-navy-soft">Giờ hoàn thành tự lấy lúc bấm Lưu phiếu. Xong sớm hơn thì gõ lại giờ.</div>}
                 {phutLua && <div className="col-span-2 text-xs text-brand-navy">Thời gian lựa: {phutLua.length > 1 && `${phutLua.map(chuPhut).join(' + ')} = `}<b>{chuPhut(phutLua.reduce((a, b) => a + b, 0))}</b></div>}
                 {loiGio && (o.tu || o.den) && <div className="col-span-2 text-xs font-semibold text-red-600">{loiGio}</div>}
               </div>

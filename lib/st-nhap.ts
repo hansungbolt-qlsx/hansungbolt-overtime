@@ -168,6 +168,9 @@ export function kiemGio(ngay: string, tu: string, den: string, truoc: Truoc[] | 
   if (truoc.some((t) => phut(t[1], t[2]) <= 0)) return 'Hôm trước: giờ kết thúc phải sau giờ bắt đầu';
   return phut(tu, den) <= 0 ? 'Hôm nay: giờ kết thúc phải sau giờ bắt đầu' : '';
 }
+/** Giờ hoàn thành mặc định = lúc bấm Lưu (anh Hữu 28/12/2026): chỉ phiếu mới của hôm nay, người nhập chưa gõ giờ. '' = phải tự nhập. */
+export const denMacDinh = (ngay: string, phieuMoi: boolean, luc = Date.now()): string =>
+  phieuMoi && ngay === homNayVn() ? new Date(luc + 7 * 3600_000).toISOString().slice(11, 16) : '';
 /** Phiếu mới bắt buộc đủ giờ (anh Hữu 28/12/2026). cu = phiếu đang sửa: phiếu cũ vốn thiếu giờ thì vẫn sửa được chỗ khác, phiếu đã đủ giờ thì không được xoá giờ. */
 export const thieuGio = (tu: string, den: string, cu?: { tu: string; den: string } | null): string =>
   (!tu || !den) && (!cu || (!!cu.tu && !!cu.den)) ? 'Phải nhập giờ Bắt đầu và Hoàn thành mới lưu được' : '';

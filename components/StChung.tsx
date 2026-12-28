@@ -76,16 +76,17 @@ export function ChonNguoi({ value, onChange, toi, nguoi, className, inp }: { val
 
 const moBoChon = (e: React.MouseEvent<HTMLInputElement>) => { if (window.matchMedia?.('(pointer: fine)').matches) try { e.currentTarget.showPicker(); } catch { /* trình duyệt cũ */ } };
 
+/** macDinh = giờ sẽ lấy nếu để trống (hiện sẵn trong ô, chữ xanh). */
 /** Ô giờ: gõ thẳng (1530 → 15:30) hoặc chạm hình đồng hồ để chọn như cũ (anh Hữu 28/12/2026). Gõ dở / sai thì viền đỏ, kiemGio chặn lưu. */
-function OGio({ nhan, value, onChange, lab }: { nhan: string; value: string; onChange: (e: { target: { value: string } }) => void; lab: string }) {
+function OGio({ nhan, value, onChange, lab, macDinh = '' }: { nhan: string; value: string; onChange: (e: { target: { value: string } }) => void; lab: string; macDinh?: string }) {
   const [dang, setDang] = useState(false);
   const sai = !dang && value !== '' && !gioDung(value);
   return (
     <label className={lab}>{nhan}
       <span className={`flex h-12 border rounded-md bg-white overflow-hidden focus-within:ring-2 focus-within:ring-brand-teal ${sai ? 'border-red-500' : 'border-gray-300'}`}>
-        <input inputMode="numeric" autoComplete="off" placeholder="--:--" value={value} onChange={(e) => onChange({ target: { value: goGio(e.target.value) } })}
+        <input inputMode="numeric" autoComplete="off" placeholder={macDinh || '--:--'} value={value} onChange={(e) => onChange({ target: { value: goGio(e.target.value) } })}
           onFocus={() => setDang(true)} onClick={(e) => e.currentTarget.select()} onBlur={() => setDang(false)}
-          className={`flex-1 w-0 min-w-0 text-center text-base tabular-nums placeholder:text-gray-400 focus:outline-none ${sai ? 'text-red-600' : 'text-brand-navy'}`} />
+          className={`flex-1 w-0 min-w-0 text-center text-base tabular-nums ${macDinh ? 'placeholder:text-brand-teal placeholder:opacity-100' : 'placeholder:text-gray-400'} focus:outline-none ${sai ? 'text-red-600' : 'text-brand-navy'}`} />
         <span className="relative w-11 shrink-0 flex items-center justify-center border-l border-gray-300 bg-slate-50 text-brand-teal">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-5 h-5" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
           <input type="time" aria-label={`${nhan}: chọn giờ`} value={gioDung(value) ? value : ''} onChange={onChange} onClick={moBoChon}
@@ -122,8 +123,8 @@ export function OSo({ value, onChange, le, className, disabled }: { value: strin
 
 /** Ô ngày / giờ gọn (anh Hữu 26/12/2026): iPhone tự vẽ ô date/time theo kiểu riêng (chữ dài xuống dòng, ô giờ trống co lại) nên tự hiện
  *  26.12.2026 / 08:30, ô thật trong suốt phủ kín để chạm vào là mở lịch / giờ. Máy có chuột phải gọi showPicker (như DateButton). */
-export function ONgayGio({ nhan, kieu, value, onChange, max, lab, noiBat }: { nhan: string; kieu: 'date' | 'time'; value: string; onChange: (e: { target: { value: string } }) => void; max?: string; lab: string; noiBat?: boolean }) {
-  if (kieu === 'time') return <OGio nhan={nhan} value={value} onChange={onChange} lab={lab} />;
+export function ONgayGio({ nhan, kieu, value, onChange, max, lab, noiBat, macDinh }: { nhan: string; kieu: 'date' | 'time'; value: string; onChange: (e: { target: { value: string } }) => void; max?: string; lab: string; noiBat?: boolean; macDinh?: string }) {
+  if (kieu === 'time') return <OGio nhan={nhan} value={value} onChange={onChange} lab={lab} macDinh={macDinh} />;
   return (
     <label className={lab}><span className={noiBat ? 'font-bold text-blue-700' : ''}>{nhan}</span>
       <span className={`relative flex items-center justify-center h-12 border border-gray-300 rounded-md bg-white text-base tabular-nums ${noiBat ? 'font-bold text-blue-700' : 'text-brand-navy'} focus-within:ring-2 focus-within:ring-brand-teal`}>

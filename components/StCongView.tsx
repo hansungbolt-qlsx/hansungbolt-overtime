@@ -8,7 +8,7 @@ import { ChonNguoi, ChuaCoDanhSach, KhungCho, KhungTuChoi, MatNhip, ONgayGio, OS
 import { useStNhap } from './useStNhap';
 import { datDangNhapDo } from '@/lib/dang-nhap-do';
 import { lotHien } from '@/lib/st-kk';
-import { TEN_CONG, homNayVn, kiemCong, soEa, thieuGio, lotCongMoi, type CongData, type LoaiCong, type Op, type PhieuCong } from '@/lib/st-nhap';
+import { TEN_CONG, homNayVn, denMacDinh, kiemCong, soEa, thieuGio, lotCongMoi, type CongData, type LoaiCong, type Op, type PhieuCong } from '@/lib/st-nhap';
 
 type O = { ngay: string; ma: string; lot: string | null; may: string; tu: string; den: string; ok: string; cong: string; ep: string; vh: string | null; ghi: string };
 type Goc = { loai: LoaiCong; phieu: PhieuCong | null; thay: string | null; uid: string };
@@ -42,12 +42,13 @@ export default function StCongView() {
 
   function luu() {
     if (!goc) return;
-    const c = kiemCong(duLieu(goc, o)), g = goc;
+    const v = { ...o, den: o.den || denMacDinh(o.ngay, !goc.phieu) }, c = kiemCong(duLieu(goc, v)), g = goc;
     if (!c.data) return setErr(c.loi!);
     const thieu = thieuGio(c.data.start_time, c.data.end_time, g.phieu);
     if (thieu) return setErr(thieu);
     const d = c.data, con = ton.find((t) => t[0] === d.gdcode)?.[2] ?? 0;
     if (g.loai === 'EP' && !g.phieu && d.ep_kg > con + 0.05 && !confirm(`Kg đem ép lớn hơn số chờ ép: ${nf(d.ep_kg, 1)} > ${nf(con, 1)} Kg. Vẫn lưu?`)) return;
+    setO((y) => ({ ...y, den: v.den }));             // bấm Lưu lại khi mạng chập chờn: giữ giờ của lần bấm đầu
     void lam(async () => {
       await gui({ id: g.uid, viec: g.phieu ? 'sua' : 'them', entry_id: g.phieu?.id, base_ver: g.phieu?.ver, data: d, thay: g.thay ?? undefined }, g.uid);
       lamLai();
@@ -110,7 +111,8 @@ export default function StCongView() {
                 <select value={o.may} onChange={doi('may')} className={inp}><option value="">— chọn —</option>{dl.l.may.filter((m) => m[3] || String(m[0]) === o.may).map((m) => <option key={m[0]} value={m[0]}>{m[1]}</option>)}</select></label>}
               <ChonNguoi className={`${lab} col-span-2`} inp={inp} toi={toi} nguoi={nguoi} value={o.vh} onChange={(vh) => setO((v) => ({ ...v, vh }))} />
               <ONgayGio lab={lab} nhan="Bắt đầu" kieu="time" value={o.tu} onChange={doi('tu')} />
-              <ONgayGio lab={lab} nhan="Hoàn thành" kieu="time" value={o.den} onChange={doi('den')} />
+              <ONgayGio lab={lab} nhan="Hoàn thành" kieu="time" value={o.den} macDinh={denMacDinh(o.ngay, !goc.phieu, bayGio)} onChange={doi('den')} />
+              {!o.den && denMacDinh(o.ngay, !goc.phieu) && <div className="col-span-2 text-xs text-brand-navy-soft">Giờ hoàn thành tự lấy lúc bấm Lưu phiếu. Xong sớm hơn thì gõ lại giờ.</div>}
               {goc.loai === 'EP' ? <label className={`${lab} col-span-2`}>Đem ép (Kg)<OSo le value={o.ep} onChange={(v) => doi('ep')({ target: { value: v } })} className={key} /></label> : <>
                 <label className={lab}>Số lượng đạt (EA)<OSo value={o.ok} onChange={(v) => doi('ok')({ target: { value: v } })} className={key} /></label>
                 <label className={lab}>Cong cuối (Kg)<OSo le value={o.cong} onChange={(v) => doi('cong')({ target: { value: v } })} className={key} /></label>
