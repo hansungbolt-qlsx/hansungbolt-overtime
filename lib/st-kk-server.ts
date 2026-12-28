@@ -3,7 +3,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { ST_KK_BUCKET, canKiemKeSt, cleanStLine, type StKk, type StLineIn } from '@/lib/st-kk';
+import { ST_KK_BUCKET, canGuiKk, canKiemKeSt, cleanStLine, type StKk, type StLineIn } from '@/lib/st-kk';
 
 export type BoKk = { kk: 'st_kk' | 'pk_kk'; lines: 'st_kk_lines' | 'pk_kk_lines'; tep: string };
 export const KK_SORTING: BoKk = { kk: 'st_kk', lines: 'st_kk_lines', tep: 'st-kk.json' };
@@ -108,7 +108,7 @@ export async function kkPut(bo: BoKk, req: Request) {
 // POST { kk_id } — bấm Gửi: báo app chính là đã quét xong
 export async function kkGui(bo: BoKk, req: Request) {
   const session = await getSession();
-  if (!canKiemKeSt(session)) return camVao();
+  if (!canGuiKk(session)) return loi('Chỉ tổ trưởng được gửi kiểm kê', 403);
   const b = (await req.json().catch(() => null)) as { kk_id?: number } | null;
   const id = Number(b?.kk_id) || 0;
   const { count } = await supabaseAdmin.from(bo.lines).select('id', { count: 'exact', head: true }).eq('kk_id', id);

@@ -7,6 +7,7 @@ import ChangePasswordButton from '@/components/ChangePasswordButton';
 import RegisterLayout from '@/components/RegisterLayout';
 import TaiBanMoi from '@/components/TaiBanMoi';
 import { toTitleCase } from '@/lib/format';
+import { ST_DEPT, ST_DEPT_LABEL } from '@/lib/departments';
 
 export default async function RegisterPage() {
   const session = await getSession();
@@ -43,7 +44,7 @@ export default async function RegisterPage() {
             </Link>
             <div className="min-w-0">
               <h1 className="text-lg font-bold text-brand-navy leading-tight whitespace-nowrap">
-                Bộ phận {session.department}
+                {session.department === ST_DEPT ? ST_DEPT_LABEL : `Bộ phận ${session.department}`}
               </h1>
               <p className="text-xs text-brand-navy-soft truncate">
                 Xin chào {toTitleCase(session.fullName)}

@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { toTitleCase } from '@/lib/format';
-import { PROD_DEPTS, type ProdDept } from '@/lib/departments';
+import { PROD_DEPTS, ST_DEPT, ST_DEPT_LABEL, type ProdDept } from '@/lib/departments';
 
 type User = {
   id: string;
   username: string;
   full_name: string;
   role: 'admin' | 'leader' | 'worker' | 'qlsx';
-  department: 'HD' | 'RL' | 'QLSX' | 'CO' | null;
+  department: 'HD' | 'RL' | 'QLSX' | 'CO' | 'ST' | null;
   password_plain: string | null;
   // active/deactivated_at: optional vì có thể chưa chạy migration 08 trên DB.
   active?: boolean;
@@ -123,7 +123,7 @@ export default function UserManagementCard() {
       return a.full_name.localeCompare(b.full_name, 'vi');
     });
   }
-  const order = ['Admin', 'QLSX', 'HD', 'RL', 'CO'];
+  const order = ['Admin', 'QLSX', 'HD', 'RL', 'CO', ST_DEPT];
   const sortedKeys = Object.keys(grouped).sort(
     (a, b) => (order.indexOf(a) === -1 ? 99 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 99 : order.indexOf(b)),
   );
@@ -168,7 +168,7 @@ export default function UserManagementCard() {
         {!loading && sortedKeys.map((key) => (
           <div key={key} className="bg-[#f0f5ff]">
             <div className="px-5 py-2 text-xs font-bold text-[#063882] uppercase tracking-wide">
-              {key === 'Admin' ? 'Admin QLSX' : `Bộ phận ${key}`}
+              {key === 'Admin' ? 'Admin QLSX' : `Bộ phận ${key === ST_DEPT ? ST_DEPT_LABEL : key}`}
             </div>
             <div className="overflow-x-auto bg-white">
               <table className="w-full text-sm">
@@ -280,7 +280,7 @@ function AddUserModal({
 }) {
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
-  const [department, setDepartment] = useState<ProdDept>('HD');
+  const [department, setDepartment] = useState<ProdDept | typeof ST_DEPT>('HD');
   // qlsx (user 24/7): bộ phận cố định 'QLSX', không vào danh sách tăng ca
   const [role, setRole] = useState<'worker' | 'leader' | 'qlsx'>('worker');
   const [saving, setSaving] = useState(false);
@@ -415,7 +415,7 @@ function AddUserModal({
             <div>
               <label className="block text-xs font-semibold text-brand-navy mb-1">Bộ phận</label>
               <div className="flex gap-2">
-                {PROD_DEPTS.map((d) => (
+                {[...PROD_DEPTS, ST_DEPT as typeof ST_DEPT].map((d) => (
                   <button
                     key={d}
                     type="button"
@@ -426,7 +426,7 @@ function AddUserModal({
                         : 'bg-white text-brand-navy border-brand-surface-alt hover:bg-[#f0f5ff]'
                     }`}
                   >
-                    {d}
+                    {d === ST_DEPT ? ST_DEPT_LABEL : d}
                   </button>
                 ))}
               </div>
@@ -442,8 +442,10 @@ function AddUserModal({
             </div>
           ) : (
             <div className="bg-[#f0f5ff] rounded px-3 py-2 text-xs text-[#063882]">
-              Mật khẩu mặc định: <strong className="font-mono">hd123</strong>. NV cũng được thêm
-              vào danh sách bộ phận {department} để xuất hiện trong phiếu đăng ký tăng ca.
+              Mật khẩu mặc định: <strong className="font-mono">hd123</strong>.{' '}
+              {department === ST_DEPT
+                ? 'Thấy cả phần Sorting và Packing, không vào danh sách đăng ký tăng ca. Chỉ tổ trưởng gửi được kiểm kê.'
+                : `NV cũng được thêm vào danh sách bộ phận ${department} để xuất hiện trong phiếu đăng ký tăng ca.`}
             </div>
           )}
 

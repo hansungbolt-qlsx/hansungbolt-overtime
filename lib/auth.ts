@@ -8,7 +8,7 @@ export type Session = {
   // xem Máy dừng + Tổng hợp tăng ca; KHÔNG in tem, KHÔNG đăng ký tăng ca
   role: 'admin' | 'leader' | 'worker' | 'qlsx';
   // CO = Coating (anh Hữu 05/10/2026) — danh mục ở lib/departments.ts
-  department: 'HD' | 'RL' | 'QLSX' | 'CO' | null;
+  department: 'HD' | 'RL' | 'QLSX' | 'CO' | 'ST' | null;
   // Đã tích "Ghi nhớ đăng nhập" → middleware tự gia hạn 400 ngày (anh Hữu 06/10/2026)
   remember?: boolean;
 };

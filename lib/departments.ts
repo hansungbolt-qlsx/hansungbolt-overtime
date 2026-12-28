@@ -21,6 +21,13 @@ export function isDept(v: unknown): v is Dept {
   return typeof v === 'string' && (ALL_DEPTS as readonly string[]).includes(v);
 }
 
+/**
+ * Tổ Sorting + Packing (anh Hữu 28/12/2026: hai bộ phận sẽ gộp chung nên 1 mã, tài khoản nào cũng thấy cả hai phần).
+ * KHÔNG nằm trong PROD_DEPTS: chưa đăng ký tăng ca, không vào bảng employees. Cần docs/sql/36.
+ */
+export const ST_DEPT = 'ST';
+export const ST_DEPT_LABEL = 'Sorting + Packing';
+
 /** Nhãn hiển thị. HD/RL giữ nguyên chữ viết tắt như trước; CO hiện "Coating" cho dễ hiểu. */
 export const DEPT_LABEL: Record<Dept, string> = {
   HD: 'HD',

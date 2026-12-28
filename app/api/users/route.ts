@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { isProdDept } from '@/lib/departments';
+import { ST_DEPT, isProdDept } from '@/lib/departments';
 
 export const runtime = 'nodejs';
 
@@ -36,7 +36,7 @@ export async function GET() {
 }
 
 // POST /api/users — tạo user mới (admin only)
-// Body: { full_name, username, role: 'leader'|'worker', department: 'HD'|'RL'|'CO' }
+// Body: { full_name, username, role: 'leader'|'worker', department: 'HD'|'RL'|'CO'|'ST' }
 // Cùng lúc insert vào employees để user xuất hiện trong phiếu đăng ký tăng ca.
 export async function POST(req: Request) {
   const session = await getSession();
@@ -76,7 +76,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: 'Vai trò QLSX phải thuộc bộ phận QLSX' }, { status: 400 });
     }
-  } else if (!isProdDept(department)) {
+  } else if (department !== ST_DEPT && !isProdDept(department)) {
     return NextResponse.json({ error: 'Bộ phận không hợp lệ' }, { status: 400 });
   }
 
@@ -114,8 +114,8 @@ export async function POST(req: Request) {
     );
   }
 
-  // 2. qlsx KHÔNG vào danh sách nhân viên tăng ca (user 24/7)
-  if (role === 'qlsx') {
+  // 2. qlsx (user 24/7) + tổ Sorting + Packing (28/12/2026) KHÔNG vào danh sách nhân viên tăng ca
+  if (role === 'qlsx' || department === ST_DEPT) {
     return NextResponse.json({ user: newUser });
   }
   // Nếu đã có employee cùng tên + dept và đang inactive → reactivate

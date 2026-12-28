@@ -16,7 +16,7 @@ const so = (s: string) => Number(s.trim().replace(',', '.'));
 
 const BEN = { st: { ten: 'Sorting', api: '/api/st-kk' }, pk: { ten: 'Packing', api: '/api/pk-kk' } } as const;
 
-export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN }) {
+export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: keyof typeof BEN; guiDuoc?: boolean }) {
   const { ten, api } = BEN[ben];
   const [kk, setKk] = useState<StKk | null | undefined>(undefined);      // undefined = đang tải
   const [lines, setLines] = useState<StLine[]>([]);
@@ -237,9 +237,10 @@ export default function StKiemKeView({ ben = 'st' }: { ben?: keyof typeof BEN })
         </div>
         {lines.length > 0 && (
           <div className="p-4 border-t border-brand-surface-alt">
+            {!guiDuoc ? <p className="text-sm text-brand-navy-soft text-center">{kk.sent_at ? '✅ Tổ trưởng đã gửi app chính' : 'Quét xong thì báo tổ trưởng xem lại và gửi app chính.'}</p> :
             <button type="button" onClick={gui} disabled={busy || !cat || !!kk.sent_at || dangDo || !!n.editId} className="w-full min-h-[48px] rounded-xl bg-[#ea580c] text-white font-bold disabled:opacity-50">
               {kk.sent_at ? '✅ Đã gửi app chính' : '📤 Gửi kiểm kê sang app chính'}
-            </button>
+            </button>}
           </div>
         )}
       </div>

@@ -22,6 +22,7 @@ import NvlCanhBaoCard from './NvlCanhBaoCard';
 import DateButton from './DateButton';
 import { chanNeuChuaLuu } from '@/lib/nvl-slips';
 import { choRoiSorting } from '@/lib/dang-nhap-do';
+import { ST_DEPT } from '@/lib/departments';
 import { REMIND_DEADLINE, isoVN, remindDue } from '@/lib/stop-carry-shared';
 
 // Nhắc tổ trưởng RL kiểm tra máy dừng (anh Hữu 06/11/2026): đã mở tab Máy dừng hôm nay
@@ -66,6 +67,9 @@ const MUC_CO: { key: MucCO; label: string; tabs: { key: Tab; label: string }[] }
   { key: 'sorting', label: 'Sorting', tabs: [{ key: 'st_nhap', label: 'Nhập sản lượng' }, { key: 'st_cho', label: 'Hàng chờ Sorting' }, { key: 'st_cong', label: 'Hàng cong' }, { key: 'st_kk', label: 'Kiểm kê hàng chờ' }] },
   { key: 'packing', label: 'Packing', tabs: [{ key: 'pk_cho', label: 'Hàng chờ Packing' }, { key: 'pk_kk', label: 'Kiểm kê hàng chờ' }] },
 ];
+
+// Tổ Sorting + Packing (anh Hữu 28/12/2026): chỉ 2 mục này, mọi tài khoản của tổ đều thấy cả hai.
+const MUC_ST = MUC_CO.filter((m) => m.key === 'sorting' || m.key === 'packing');
 
 function OvertimeView({ department, isLeader }: { department: string; isLeader: boolean }) {
   return (
@@ -132,7 +136,10 @@ export default function RegisterLayout({
   // Xuất/Trả kho NPL (user 28/7): nhân viên kho dùng role qlsx. App chính là chủ
   // kho — 2 tab này chỉ GỬI YÊU CẦU, duyệt bên app chính mới trừ/cộng tồn.
   const showWarehouseTabs = isQlsx;
-  const defaultTab: Tab = showOvertimeTab
+  const isST = department === ST_DEPT;
+  const defaultTab: Tab = isST
+    ? 'st_nhap'
+    : showOvertimeTab
     ? 'overtime'
     : isQlsx
       ? 'plan'   // QLSX vào là thấy ngay KHSX (việc chính của họ)
@@ -141,8 +148,9 @@ export default function RegisterLayout({
         : 'summary';
 
   const [activeTab, setActiveTab] = useState<Tab>(defaultTab);
-  const menuGom = isCO && isLeader;
-  const [muc, setMuc] = useState<MucCO>('tang_ca');
+  const menuGom = (isCO && isLeader) || isST;
+  const dsMuc = isST ? MUC_ST : MUC_CO;
+  const [muc, setMuc] = useState<MucCO>(isST ? 'sorting' : 'tang_ca');
   // Tổng hợp sản lượng + In phiếu DCCD có ở cả 2 mục → chỉ hiện công đoạn của mục đang mở
   const mucStage = !menuGom ? undefined : muc === 'ab' ? ('84' as const) : ('86' as const);
   const [labelsDate, setLabelsDate] = useState(todayISO());
@@ -198,7 +206,7 @@ export default function RegisterLayout({
   }
 
   // Chỉ 1 tab → bỏ tab bar, render trực tiếp
-  if (tabs.length === 1) {
+  if (tabs.length === 1 && !menuGom) {
     if (tabs[0].key === 'overtime' || tabs[0].key === 'summary') {
       return <OvertimeView department={department} isLeader={isLeader} />;
     }
@@ -240,8 +248,8 @@ export default function RegisterLayout({
           dấu tiếng Việt, máy tự mượn font khác) nên KHÔNG ép 1 dòng (whitespace-nowrap). */}
       {menuGom && (
         <div className="mb-3 space-y-2">
-          <div className="grid grid-cols-5 gap-1" role="tablist" aria-label="Mục">
-            {MUC_CO.map((m) => (
+          <div className={`grid ${isST ? 'grid-cols-2' : 'grid-cols-5'} gap-1`} role="tablist" aria-label="Mục">
+            {dsMuc.map((m) => (
               <button
                 key={m.key}
                 type="button"
@@ -264,7 +272,7 @@ export default function RegisterLayout({
             ))}
           </div>
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white/70 border border-brand-navy/15 p-1.5">
-            {(MUC_CO.find((m) => m.key === muc) ?? MUC_CO[0]).tabs.map((t) => (
+            {(dsMuc.find((m) => m.key === muc) ?? dsMuc[0]).tabs.map((t) => (
               <button
                 key={t.key}
                 type="button"
@@ -369,9 +377,9 @@ export default function RegisterLayout({
 
       {activeTab === 'pk_cho' && <StChoView key="pk" ben="pk" />}
 
-      {activeTab === 'st_kk' && <StKiemKeView key="st" />}
+      {activeTab === 'st_kk' && <StKiemKeView key="st" guiDuoc={isLeader} />}
 
-      {activeTab === 'pk_kk' && <StKiemKeView key="pk" ben="pk" />}
+      {activeTab === 'pk_kk' && <StKiemKeView key="pk" ben="pk" guiDuoc={isLeader} />}
 
       {activeTab === 'stops' && <StopReasonsView readOnly={isQlsx} department={department} />}
 
