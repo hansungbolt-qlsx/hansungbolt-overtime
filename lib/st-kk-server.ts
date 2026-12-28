@@ -123,12 +123,26 @@ export async function kkGui(bo: BoKk, req: Request) {
   return NextResponse.json({ ok: true, n: count });
 }
 
+/** Mã Không cần lựa lấy từ tệp LOT màn Nhập sản lượng (app chính gửi liên tục, ô thứ 8 của mỗi mã) → version đang mở cũng chặn được. Chỉ đọc; không đọc được thì giữ danh sách cũ. */
+async function themKhongLua(ds: string): Promise<string> {
+  try {
+    const { data } = await supabaseAdmin.storage.from(ST_KK_BUCKET).download('st-nhap-lot.json');
+    if (!data) return ds;
+    const khong = new Set((JSON.parse(await data.text()).d.items as unknown[][]).filter((x) => x[7]).map((x) => x[0]));
+    const j = JSON.parse(ds) as { items: unknown[][] };
+    j.items = j.items.map((x) => (khong.has(x[0]) ? [x[0], x[1], 1] : x));
+    return JSON.stringify(j);
+  } catch { return ds; }
+}
+
 // Danh sách LOT của version đang mở — điện thoại tải 1 lần mỗi version rồi tra tại chỗ khi quét.
 export async function kkDanhSach(bo: BoKk) {
   if (!bo.vao(await getSession())) return camVao();
   const { data, error } = await supabaseAdmin.storage.from(ST_KK_BUCKET).download(bo.tep);
   if (error || !data) return loi('Chưa có danh sách LOT', 404);
-  return new NextResponse(await data.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  let ds = await data.text();
+  if (bo.kk === 'st_kk') ds = await themKhongLua(ds);
+  return new NextResponse(ds, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
 // POST { id?, kk_id, line } — ghi 1 thùng. id = khoá điện thoại tự sinh: gửi lại cùng id thì cập nhật đúng dòng đó, không thêm thùng. LOT đã quét mà không có them_thung → 409 kèm các thùng cũ để hỏi lại.
