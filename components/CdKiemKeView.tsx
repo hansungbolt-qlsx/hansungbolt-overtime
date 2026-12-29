@@ -148,6 +148,13 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
     if (n.kg.trim() === '' || !Number.isFinite(kg) || kg <= 0) return setErr('Nhập trọng lượng lớn hơn 0');
     if (kg > KG_HOI_LAI && !confirm(`${kgHien(kg)} Kg cho 1 thùng, trên ${KG_HOI_LAI} Kg. Đúng số này?`)) return;
     if (khu === 'ct' && tt?.coCT === false && !n.editId && !confirm(`Mã ${maHang} không qua CT, thùng này để Minh đếm. Vẫn lưu ở khu CT?`)) return;
+    // nghi quét trùng = cùng chỗ + cùng chỉ thị + cùng kg (anh Hữu 29/12/2026): hỏi, không chặn. Bấm Lưu lại do mạng yếu (cùng uid) và sửa mà không đổi kg, chỉ thị thì không hỏi
+    const cu = n.editId ? lines.find((l) => l.id === n.editId) : undefined;
+    const kgLuu = Math.round(kg * 1000) / 1000;
+    const trung = cu && cu.kg === kgLuu && cu.saeji === saeji ? undefined : cungCho.find((l) => l.id !== n.editId && l.id !== n.uid && l.saeji === saeji && l.kg === kgLuu);
+    if (trung && !confirm(`⚠ CÓ THỂ QUÉT TRÙNG\n\n${cho || 'Ngoài máy'} đã có thùng ${kgHien(kg)} Kg của chỉ thị ${chiThiHien(saeji)}, quét lúc ${gio(trung.created_at)}.\n\nOK = đây là thùng khác, lưu thêm.\nHuỷ = quét trùng, không lưu.`)) {
+      setMsg(''); return setErr('Chưa lưu. Quét trùng thì quay lại danh sách; gõ nhầm kg thì sửa rồi Lưu');
+    }
     const line = { khu, may: cho || null, saeji, item_code: maHang, kg, vi_tri: n.viTri, note: n.note };
     void lam(async () => {
       if (n.editId) await goi(`${API}/lines/${n.editId}`, 'PATCH', { line });
