@@ -1,3 +1,4 @@
+import { tenNguoiNhap } from '@/lib/co-day-server';
 import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth-server';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -20,7 +21,7 @@ export default async function PrintCoDayPage({ searchParams }: { searchParams: P
   const { data: lines } = slip
     ? await supabaseAdmin
         .from('co_day_lines')
-        .select('seq_no, machine, lot_no, lot_label, saeji, item_code, weight_kg, lot_weight_kg, employee_name, note, matched')
+        .select('seq_no, machine, lot_no, lot_label, saeji, item_code, weight_kg, lot_weight_kg, employee_name, note, matched, created_by_name')
         .eq('slip_id', slip.id)
         .order('machine').order('seq_no')
     : { data: [] as never[] };
@@ -39,7 +40,7 @@ export default async function PrintCoDayPage({ searchParams }: { searchParams: P
         {stage === '84' ? 'KẾT QUẢ A/B (CÔNG ĐOẠN 84)' : 'KẾT QUẢ COATING'} NGÀY {d}/{m}/{y} · {stage === '84' ? 'A/B 일일 실적' : '코팅 일일 실적'}
       </h1>
       <div style={{ fontSize: 11, marginBottom: 6 }}>
-        Bộ phận: Coating · Công đoạn: {stage === '84' ? 'A/B (84)' : 'Coating (86)'} · Người gửi: {slip?.sent_by_name ?? '—'} · Số dòng: {rows.length} · Tổng: {fmt(total)} Kg
+        Bộ phận: Coating · Công đoạn: {stage === '84' ? 'A/B (84)' : 'Coating (86)'} · Người gửi: {(stage === '86' ? tenNguoiNhap(rows) : null) ?? slip?.sent_by_name ?? '—'} · Số dòng: {rows.length} · Tổng: {fmt(total)} Kg
         {slip?.status !== 'received' ? ' · (bản đang ghi, chưa gửi app chính)' : ''}
       </div>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>

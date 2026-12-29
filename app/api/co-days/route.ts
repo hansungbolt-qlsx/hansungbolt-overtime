@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
 import { CO_STAGES, canDeleteCoDaySlip, canEditCoDay, canUseCoDay, isISODate, parseStage, vnToday } from '@/lib/co-day';
-import { LINE_COLS, cleanLine, ensureDraftSlip, lotDaNhap, readCoDeleted, writeCoDeleted, type LineIn } from '@/lib/co-day-server';
+import { LINE_COLS, cleanLine, ensureDraftSlip, lotDaNhap, readCoDeleted, tenNguoiNhap, writeCoDeleted, type LineIn } from '@/lib/co-day-server';
 
 export const runtime = 'nodejs';
 
@@ -31,13 +31,15 @@ export async function GET(req: Request) {
       .order('order_no'),
   ]);
   if (e1 || e2) return NextResponse.json({ error: (e1 ?? e2)!.message }, { status: 500 });
-  let lines: unknown[] = [];
+  let lines: { created_by_name: string | null }[] = [];
   if (slip) {
     const { data, error } = await supabaseAdmin
       .from('co_day_lines').select(LINE_COLS).eq('slip_id', slip.id).order('seq_no');
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     lines = data ?? [];
   }
+  // Coating không còn Gửi phiếu: "Người gửi" trên bản in = những người đã nhập trong ngày
+  if (slip && stage === '86') slip.sent_by_name = tenNguoiNhap(lines) ?? slip.sent_by_name;
   return NextResponse.json({ date, stage, slip: slip ?? null, lines, employees: emps ?? [], machines: CO_STAGES[stage].machines });
 }
 

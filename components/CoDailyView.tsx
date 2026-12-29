@@ -242,7 +242,7 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
       setD(emptyDraft(d.machine, empSel));     // giữ máy + nhân viên cho LOT kế tiếp
       dupAskedRef.current = '';                // quét lại LOT này lần sau thì hỏi lại
       await load(date);
-    } catch { setErr('Mất mạng, chưa chắc đã lưu. Bấm lưu lại, không sợ trùng');
+    } catch { setErr(tungLot ? 'Mất mạng, chưa chắc đã lưu. Bấm lưu lại, không sợ trùng' : 'Mất mạng, chưa chắc đã lưu. Tải lại trang, xem danh sách rồi hãy nhập tiếp');
     } finally { setBusy(false); }
   }
 

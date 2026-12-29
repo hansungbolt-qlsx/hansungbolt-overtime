@@ -10,9 +10,9 @@
 ALTER TABLE co_day_lines ADD COLUMN IF NOT EXISTS main_at  timestamptz;
 ALTER TABLE co_day_lines ADD COLUMN IF NOT EXISTS main_loi text;
 
--- Dòng của phiếu app chính ĐÃ NHẬN thì coi như đã lên
+-- Dòng của phiếu app chính ĐÃ NHẬN (hoặc đã xoá rồi trả về) thì coi như đã lên
 UPDATE co_day_lines l SET main_at = COALESCE(s.received_at, now())
-  FROM co_day_slips s WHERE s.id = l.slip_id AND s.stage = '86' AND s.status = 'received' AND l.main_at IS NULL;
+  FROM co_day_slips s WHERE s.id = l.slip_id AND s.stage = '86' AND (s.status = 'received' OR s.last_error LIKE 'App chính đã xoá%') AND l.main_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_co_day_lines_chua_len ON co_day_lines (created_at) WHERE main_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_co_day_lines_lot ON co_day_lines (lot_no);

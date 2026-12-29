@@ -87,6 +87,8 @@ export async function coChuaLen(): Promise<Record<string, unknown>[] | null> {
   return (data ?? []).map(({ co_day_slips: p, ...l }) => ({ ...l, work_date: (p as unknown as { work_date: string }).work_date }));
 }
 
+export const tenNguoiNhap = (ds: { created_by_name: string | null }[]) => [...new Set(ds.map((l) => l.created_by_name).filter(Boolean))].join(', ') || null;
+
 /** LOT đã nhập Coating ở phiếu nào rồi (mọi ngày app tăng ca còn giữ, ~30 ngày). bo = dòng đang sửa / đang gửi lại. */
 export async function lotDaNhap(lot: string, bo?: string): Promise<{ trung: { ngay: string; machine: string; weight_kg: number; nguoi: string | null }[]; error?: string }> {
   const { data, error } = await supabaseAdmin

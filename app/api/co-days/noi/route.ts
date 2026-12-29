@@ -30,7 +30,7 @@ export async function GET(req: Request) {
   const dong: unknown[] = [];
   const ids = [...ngay.keys()];
   for (let i = 0; i < ids.length; i += 10) {         // Supabase trả tối đa 1.000 dòng mỗi lượt
-    const l = await supabaseAdmin.from('co_day_lines').select('id, slip_id, seq_no, machine, lot_no, weight_kg, main_at, created_at').in('slip_id', ids.slice(i, i + 10)).limit(1000);
+    const l = await supabaseAdmin.from('co_day_lines').select('id, slip_id, seq_no, machine, lot_no, weight_kg, main_at, created_at, updated_at').in('slip_id', ids.slice(i, i + 10)).limit(1000);
     if (l.error) return loi(l.error.message);
     if (l.data.length >= 1000) return loi('Quá nhiều dòng trong 10 ngày, không đối chiếu được');
     for (const r of l.data) dong.push({ ...r, work_date: ngay.get(r.slip_id) });
