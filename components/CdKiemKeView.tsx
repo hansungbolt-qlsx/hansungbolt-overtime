@@ -13,9 +13,9 @@ import { KG_HOI_LAI, KHU, chiThiHien, decodeCdDs, docChiThi, khuCua, type BoPhan
 
 const API = '/api/cd-kk';
 const NGOAI = '';                                   // chỗ "ngoài máy"
-type Nhap = { editId: string | null; text: string; khongPhieu: boolean; item: string; kg: string; viTri: string; note: string; uid: string };
+type Nhap = { editId: string | null; text: string; item: string; kg: string; viTri: string; note: string; uid: string };
 /** uid = khoá của thùng đang nhập: mạng yếu bấm Lưu lại vẫn chỉ 1 dòng. */
-const trong = (): Nhap => ({ editId: null, text: '', khongPhieu: false, item: '', kg: '', viTri: '', note: '', uid: crypto.randomUUID() });
+const trong = (): Nhap => ({ editId: null, text: '', item: '', kg: '', viTri: '', note: '', uid: crypto.randomUUID() });
 const kgHien = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
 const tongKg = (ds: CdLine[]) => ds.reduce((s, l) => s + l.kg, 0);
 
@@ -88,12 +88,12 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
     try { localStorage.setItem(khoaKhong, JSON.stringify(moi)); } catch { /* không nhớ được thì lúc Gửi hỏi lại */ }
   }
 
-  const saeji = n.khongPhieu ? '' : docChiThi(n.text);
+  const saeji = docChiThi(n.text);
   const biet = saeji ? ds?.ct.get(saeji) : undefined;
-  const maHang = (n.khongPhieu || !biet ? n.item : biet.ma).trim().toUpperCase();
+  const maHang = (biet ? biet.ma : n.item).trim().toUpperCase();
   const tt = biet ?? ds?.ma.get(maHang);
   const longDen = !!tt?.longDen;
-  const coHang = n.khongPhieu ? !!maHang : !!saeji;
+  const coHang = !!saeji;                           // thùng nào cũng phải có phiếu; mất phiếu thì bổ sung phiếu (anh Hữu 29/12/2026)
   const dangDo = !!n.editId || n.kg !== '' || n.note !== '';
   const dangMo = !!kk && khu !== null;              // đang ở trong 1 khu: không tự tải lại trang, khoá trang nền
   useEffect(() => { datDangNhapDo('cd-kiem-ke', dangDo || dangMo); return () => datDangNhapDo('cd-kiem-ke', false); }, [dangDo, dangMo]);
@@ -118,7 +118,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
     setMsg(''); setErr('');
     const s = docChiThi(text);
     if (!s) { setErr('Không phải mã vạch phiếu di chuyển. Quét mã vạch trên phiếu, không quét tem cuộn NVL hay tem LOT'); return; }
-    setN((c) => ({ ...c, text: s, khongPhieu: false, item: '' }));
+    setN((c) => ({ ...c, text: s, item: '' }));
     setTimeout(() => oKg.current?.querySelector('input')?.focus({ preventScroll: true }), 150);
   }
 
@@ -140,13 +140,13 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
   function luu() {
     if (!kk || !khu || cho === null) return;
     const kg = Number(n.kg.trim().replace(',', '.'));
-    if (!n.khongPhieu && !saeji) return setErr('Quét phiếu hoặc gõ đủ số chỉ thị');
+    if (!saeji) return setErr('Quét phiếu hoặc gõ đủ số chỉ thị');
     if (!maHang) return setErr('Chưa nhập mã hàng');
     if (longDen) return setErr('Long đền đã kiểm ở kho phụ liệu, không lưu ở đây');
     if (n.kg.trim() === '' || !Number.isFinite(kg) || kg <= 0) return setErr('Nhập trọng lượng lớn hơn 0');
     if (kg > KG_HOI_LAI && !confirm(`${kgHien(kg)} Kg cho 1 thùng, trên ${KG_HOI_LAI} Kg. Đúng số này?`)) return;
     if (khu === 'ct' && tt?.coCT === false && !n.editId && !confirm(`Mã ${maHang} không qua CT, thùng này để Minh đếm. Vẫn lưu ở khu CT?`)) return;
-    const line = { khu, may: cho || null, saeji: saeji || null, item_code: maHang, kg, vi_tri: n.viTri, note: n.note };
+    const line = { khu, may: cho || null, saeji, item_code: maHang, kg, vi_tri: n.viTri, note: n.note };
     void lam(async () => {
       if (n.editId) await goi(`${API}/lines/${n.editId}`, 'PATCH', { line });
       else await goi(`${API}/lines`, 'POST', { id: n.uid, kk_id: kk.id, line });
@@ -158,7 +158,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
   function sua(l: CdLine) {
     if (!roi()) return;
     setErr(''); setMsg('');
-    setN({ editId: l.id, text: l.saeji ?? '', khongPhieu: !l.saeji, item: l.item_code, kg: String(l.kg), viTri: l.vi_tri ?? '', note: l.note ?? '', uid: '' });
+    setN({ editId: l.id, text: l.saeji ?? '', item: l.item_code, kg: String(l.kg), viTri: l.vi_tri ?? '', note: l.note ?? '', uid: '' });
     if (cuon.current) cuon.current.scrollTop = 0;
   }
   function xoa(l: CdLine) {
@@ -248,25 +248,19 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
             <button type="button" onClick={lui} className={nutLui}>‹ {K.nhom ? 'Danh sách máy' : 'Khu vực'}</button>
             <div className="min-w-0 flex-1 text-right"><div className={`${cho ? 'text-xl' : 'text-base'} font-bold text-brand-navy leading-tight`}>{cho || (K.nhom ? 'CT, ngoài máy' : K.ten)}</div><div className="text-xs font-semibold text-brand-navy-soft">{cungCho.length} thùng · {kgHien(tongKg(cungCho))} Kg</div></div>
           </div>
-          {!n.khongPhieu ? (
-            <div className="flex gap-2">
-              <input value={docChiThi(n.text) ? chiThiHien(docChiThi(n.text)) : n.text} onChange={(e) => { setErr(''); setMsg(''); setN({ ...n, text: e.target.value, item: '' }); }} inputMode="numeric" placeholder="Số chỉ thị" aria-label="Số chỉ thị" className={`${inp} min-w-0`} />
-              <BarcodeScanButton label="📷 Quét" onScan={quet} />
-            </div>
-          ) : (
-            <>
-              <input value={n.item} onChange={(e) => setN({ ...n, item: e.target.value })} list="cd-kk-ma" placeholder="Mã hàng" aria-label="Mã hàng" autoCapitalize="characters" className={inp} />
-              <datalist id="cd-kk-ma">{[...ds.ma.values()].filter((x) => !x.longDen).map((x) => <option key={x.ma} value={x.ma} />)}</datalist>
-            </>
-          )}</>}>
+          <div className="flex gap-2">
+            <input value={docChiThi(n.text) ? chiThiHien(docChiThi(n.text)) : n.text} onChange={(e) => { setErr(''); setMsg(''); setN({ ...n, text: e.target.value, item: '' }); }} inputMode="numeric" placeholder="Số chỉ thị" aria-label="Số chỉ thị" className={`${inp} min-w-0`} />
+            <BarcodeScanButton label="📷 Quét" onScan={quet} />
+          </div>
+          </>}>
           <div className={`${the} p-3 space-y-2`}>
             <div className={`min-h-[60px] rounded-md border px-3 py-2 ${longDen ? 'border-red-500 bg-red-50 text-red-700' : biet ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : saeji ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-slate-50 border-gray-200 text-brand-navy-soft'}`}>
               {longDen ? <div role="alert" className="text-sm font-bold">⛔ {maHang} là long đền, đã kiểm ở kho phụ liệu. Không quét ở đây.</div>
                 : biet ? <><div className="text-lg font-bold leading-tight">{biet.ma}</div><div className="text-xs truncate">{cungChiThi ? `Chỉ thị này đã có ${cungChiThi} thùng · ` : ''}{biet.ten}</div></>
                 : saeji ? <div className="text-sm">⚠ App không có chỉ thị {chiThiHien(saeji)}. Kiểm lại số; đúng rồi thì nhập mã hàng trên phiếu.</div>
-                : <div className="text-sm">{n.editId ? '✏️ Đang sửa thùng đã lưu' : n.khongPhieu ? 'Thùng không có phiếu: nhập mã hàng ở trên.' : `Quét mã vạch trên phiếu di chuyển. ${khu === 'hd_may' ? '' : K.nhac}`}</div>}
+                : <div className="text-sm">{n.editId ? '✏️ Đang sửa thùng đã lưu' : `Quét mã vạch trên phiếu di chuyển. ${khu === 'hd_may' ? '' : K.nhac}`}</div>}
             </div>
-            {saeji && !biet && !n.khongPhieu && <input value={n.item} onChange={(e) => setN({ ...n, item: e.target.value })} placeholder="Mã hàng trên phiếu" aria-label="Mã hàng" autoCapitalize="characters" className={inp} />}
+            {saeji && !biet && <input value={n.item} onChange={(e) => setN({ ...n, item: e.target.value })} placeholder="Mã hàng trên phiếu" aria-label="Mã hàng" autoCapitalize="characters" className={inp} />}
 
             <div ref={oKg} className="flex items-end gap-2">
               <label className={`flex-1 min-w-0 text-sm font-semibold text-brand-navy ${coHang && !longDen ? '' : 'opacity-40'}`}>Kg hàng, đã trừ bì
@@ -277,10 +271,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
             <div role="status" className={`min-h-[40px] text-sm font-semibold ${err ? 'text-red-600' : 'text-emerald-700'}`}>{err || (msg && `${msg}${!n.editId && coHang && !n.kg ? '. Thùng nữa cùng chỉ thị: gõ kg luôn' : ''}`)}</div>
             {!cho && <input value={n.viTri} onChange={(e) => setN({ ...n, viTri: e.target.value })} maxLength={60} placeholder="Vị trí để hàng (ví dụ: kệ A, cạnh HD-05)" aria-label="Vị trí" className={inp} />}
             <input value={n.note} onChange={(e) => setN({ ...n, note: e.target.value })} maxLength={200} placeholder="Ghi chú (nếu có)" aria-label="Ghi chú" className={inp} />
-            <div className="flex items-center justify-between min-h-[44px]">
-              <button type="button" onClick={() => { setErr(''); setN({ ...n, khongPhieu: !n.khongPhieu, text: '', item: '' }); }} className="min-h-[44px] text-sm text-brand-teal font-semibold underline">{n.khongPhieu ? 'Quay lại quét phiếu' : 'Thùng bị mất phiếu'}</button>
-              {n.editId && <button type="button" onClick={xoaNhap} className="min-h-[44px] px-4 rounded-lg border border-gray-300 text-sm font-semibold text-brand-navy">Huỷ sửa</button>}
-            </div>
+            {n.editId && <button type="button" onClick={xoaNhap} className="w-full min-h-[44px] rounded-lg border border-gray-300 text-sm font-semibold text-brand-navy">Huỷ sửa</button>}
           </div>
 
           {cho && !cungCho.length ? (
