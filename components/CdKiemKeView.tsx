@@ -1,7 +1,7 @@
 'use client';
 
-// KIỂM KÊ CÔNG ĐOẠN HD + RL (anh Hữu chốt 29/12/2026) — chọn khu → danh sách máy → quét của 1 máy. Lưu xong giữ nguyên chỉ thị: thùng sau cùng
-// chỉ thị chỉ gõ kg. Máy xanh = có thùng, đỏ = tổ trưởng bấm "không có thùng nào", trắng = chưa kiểm.
+// KIỂM KÊ CÔNG ĐOẠN HD + RL (anh Hữu chốt 29/12/2026) — chọn khu → danh sách máy → quét của 1 máy. Lưu xong 1 máy thì tự về danh sách máy; khu ngoài máy thì ở lại, giữ
+// chỉ thị để gõ kg thùng sau. Máy xanh = có thùng, đỏ = tổ trưởng bấm "không có thùng nào", trắng = chưa kiểm.
 // MÀN KHÔNG ĐƯỢC NHẢY (anh Hữu 29/12/2026, sau khi quét thử): mỗi bước là 1 lớp phủ kín chồng lên nhau, không cuộn trang; quay lại thì danh sách máy
 // đứng yên chỗ cũ; khung mã hàng và dòng thông báo chừa chỗ sẵn nên nút Lưu không xô; mọi ô cần gõ nằm trên bàn phím.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -149,8 +149,15 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
     const line = { khu, may: cho || null, saeji, item_code: maHang, kg, vi_tri: n.viTri, note: n.note };
     void lam(async () => {
       if (n.editId) await goi(`${API}/lines/${n.editId}`, 'PATCH', { line });
-      else await goi(`${API}/lines`, 'POST', { id: n.uid, kk_id: kk.id, line });
-      if (cho) danhDau(khu, cho, false);
+      else {
+        const j = await goi(`${API}/lines`, 'POST', { id: n.uid, kk_id: kk.id, line });
+        const l: CdLine = { ...j.line, kg: Number(j.line.kg) };
+        setLines((c) => [...c.filter((x) => x.id !== l.id), l]);           // máy xanh ngay, không chờ tải lại
+      }
+      if (cho) {                                    // lưu xong 1 máy → tự về danh sách để chọn máy tiếp (anh Hữu 29/12/2026)
+        danhDau(khu, cho, false); setMay(null); setN(trong());
+        return `✓ ${cho}: ${n.editId ? 'đã sửa' : 'đã lưu'} ${maHang} · ${kgHien(kg)} Kg`;
+      }
       setN((c) => (c.editId ? trong() : { ...c, kg: '', note: '', uid: crypto.randomUUID() }));      // giữ chỉ thị + vị trí cho thùng sau
       return `✓ ${n.editId ? 'Đã sửa' : 'Đã lưu'} ${maHang} · ${kgHien(kg)} Kg`;
     });
@@ -223,6 +230,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
               <button type="button" onClick={() => doiKhu(null)} className={nutLui}>‹ Khu vực</button>
               <div className="min-w-0 flex-1 text-right"><div className="text-base font-bold text-brand-navy leading-tight">{K.ten}</div><div className="text-xs font-semibold text-brand-navy-soft">Đã kiểm {xong}/{dsMay.length} máy</div></div>
             </div>
+            <div role="status" className={`h-5 truncate text-sm font-bold ${err ? 'text-red-600' : msg ? 'text-emerald-700' : 'text-brand-navy-soft'}`}>{err || msg || 'Chọn máy để quét'}</div>
             <div className="flex gap-3 text-xs font-semibold text-brand-navy">
               {[['bg-emerald-600', 'Có thùng'], ['bg-red-600', 'Không có thùng'], ['bg-white border border-brand-navy/40', 'Chưa kiểm']].map(([c, t]) => <span key={t} className="flex items-center gap-1"><i className={`w-3 h-3 rounded-sm ${c}`} />{t}</span>)}
             </div></>}>
