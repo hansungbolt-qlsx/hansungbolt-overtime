@@ -1,7 +1,7 @@
 'use client';
 
-// KIỂM KÊ CÔNG ĐOẠN HD + RL (anh Hữu chốt 29/12/2026) — chọn khu → danh sách máy → quét của 1 máy. Lưu xong 1 máy thì tự về danh sách máy; khu ngoài máy thì ở lại, giữ
-// chỉ thị để gõ kg thùng sau. Máy xanh = có thùng, đỏ = tổ trưởng bấm "không có thùng nào", trắng = chưa kiểm.
+// KIỂM KÊ CÔNG ĐOẠN HD + RL (anh Hữu chốt 29/12/2026) — chọn khu → danh sách máy → quét của 1 máy. Khu nào cũng vậy: lưu xong 1 thùng thì tự về danh sách,
+// dưới danh sách có bảng các thùng đã quét để tổ trưởng dò lại. Máy xanh = có thùng, đỏ = tổ trưởng bấm "không có thùng nào", trắng = chưa kiểm.
 // MÀN KHÔNG ĐƯỢC NHẢY (anh Hữu 29/12/2026, sau khi quét thử): mỗi bước là 1 lớp phủ kín chồng lên nhau, không cuộn trang; quay lại thì danh sách máy
 // đứng yên chỗ cũ; khung mã hàng và dòng thông báo chừa chỗ sẵn nên nút Lưu không xô; mọi ô cần gõ nằm trên bàn phím.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import BarcodeScanButton from './BarcodeScanButton';
 import { OSo } from './StChung';
 import { datDangNhapDo, kiemPhien } from '@/lib/dang-nhap-do';
-import { KG_HOI_LAI, KHU, chiThiHien, decodeCdDs, docChiThi, khuCua, type BoPhan, type CdDs, type CdKk, type CdLine, type Khu } from '@/lib/cd-kk';
+import { KG_HOI_LAI, KHU, KHU_FORM, chiThiHien, decodeCdDs, docChiThi, khuCua, type BoPhan, type CdDs, type CdKk, type CdLine, type Khu } from '@/lib/cd-kk';
 
 const API = '/api/cd-kk';
 const NGOAI = '';                                   // chỗ "ngoài máy"
@@ -17,6 +17,8 @@ type Nhap = { editId: string | null; text: string; item: string; kg: string; viT
 /** uid = khoá của thùng đang nhập: mạng yếu bấm Lưu lại vẫn chỉ 1 dòng. */
 const trong = (): Nhap => ({ editId: null, text: '', item: '', kg: '', viTri: '', note: '', uid: crypto.randomUUID() });
 const kgHien = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
+/** Giờ quét theo giờ Việt Nam. */
+const gio = (s: string) => new Date(s).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
 const tongKg = (ds: CdLine[]) => ds.reduce((s, l) => s + l.kg, 0);
 
 const inp = 'w-full h-12 px-3 border border-gray-300 rounded-md text-base text-brand-navy bg-white focus:outline-none focus:ring-2 focus:ring-brand-teal';
@@ -39,7 +41,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
   const [lines, setLines] = useState<CdLine[]>([]);
   const [ds, setDs] = useState<CdDs | null>(null);
   const [khu, setKhu] = useState<Khu | null>(null);                    // null = màn chọn khu
-  const [may, setMay] = useState<string | null>(null);                   // null = đang ở danh sách máy
+  const [may, setMay] = useState<string | null>(null);                   // null = đang ở danh sách; '' = ngoài máy
   const [khong, setKhong] = useState<string[]>([]);                      // 'khu|máy' đã đánh dấu không có thùng, nhớ trên điện thoại này
   const [n, setN] = useState<Nhap>(trong);
   const [busy, setBusy] = useState(false);
@@ -48,7 +50,8 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
   const oKg = useRef<HTMLDivElement>(null);
   const cuon = useRef<HTMLDivElement>(null);
   const K = khu ? KHU[khu] : null;
-  const cho = !K ? null : K.nhom ? may : NGOAI;     // khu không có máy → vào thẳng màn quét
+  const cho = K ? may : null;
+  const [viTriCu, setViTriCu] = useState('');                     // khu ngoài máy: thùng sau thường để cùng chỗ, khỏi gõ lại
 
   const load = useCallback(async (): Promise<CdLine[] | null> => {
     try {
@@ -111,9 +114,8 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
   /** Rời chỗ đang nhập dở: hỏi trước, khỏi mất số vừa gõ. */
   const roi = () => !dangDo || confirm('Thùng đang nhập CHƯA LƯU. Bỏ thùng này?');
   const xoaNhap = () => { setN(trong()); setErr(''); setMsg(''); };
-  function doiKhu(k: Khu | null) { if (!roi()) return; setKhu(k); setMay(null); xoaNhap(); }
-  function doiMay(m: string | null) { if (!roi()) return; setMay(m); xoaNhap(); }
-  const lui = () => (K?.nhom ? doiMay(null) : doiKhu(null));
+  function doiKhu(k: Khu | null) { if (!roi()) return; setKhu(k); setMay(null); setViTriCu(''); xoaNhap(); }
+  function doiMay(m: string | null) { if (!roi()) return; setMay(m); xoaNhap(); if (m === NGOAI) setN({ ...trong(), viTri: viTriCu }); }
   function quet(text: string) {
     setMsg(''); setErr('');
     const s = docChiThi(text);
@@ -154,17 +156,15 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
         const l: CdLine = { ...j.line, kg: Number(j.line.kg) };
         setLines((c) => [...c.filter((x) => x.id !== l.id), l]);           // máy xanh ngay, không chờ tải lại
       }
-      if (cho) {                                    // lưu xong 1 máy → tự về danh sách để chọn máy tiếp (anh Hữu 29/12/2026)
-        danhDau(khu, cho, false); setMay(null); setN(trong());
-        return `✓ ${cho}: ${n.editId ? 'đã sửa' : 'đã lưu'} ${maHang} · ${kgHien(kg)} Kg`;
-      }
-      setN((c) => (c.editId ? trong() : { ...c, kg: '', note: '', uid: crypto.randomUUID() }));      // giữ chỉ thị + vị trí cho thùng sau
-      return `✓ ${n.editId ? 'Đã sửa' : 'Đã lưu'} ${maHang} · ${kgHien(kg)} Kg`;
+      // lưu xong → tự về danh sách, khu nào cũng vậy (anh Hữu 29/12/2026). Ở lại màn quét thì dễ bấm Lưu 2 lần thành 2 thùng
+      if (cho) danhDau(khu, cho, false); else if (!n.editId) setViTriCu(n.viTri);
+      setMay(null); setN(trong());
+      return `✓ ${cho || 'Ngoài máy'}: ${n.editId ? 'đã sửa' : 'đã lưu'} ${maHang} · ${kgHien(kg)} Kg`;
     });
   }
   function sua(l: CdLine) {
     if (!roi()) return;
-    setErr(''); setMsg('');
+    setErr(''); setMsg(''); setKhu(l.khu); setMay(l.may ?? NGOAI);
     setN({ editId: l.id, text: l.saeji ?? '', item: l.item_code, kg: String(l.kg), viTri: l.vi_tri ?? '', note: l.note ?? '', uid: '' });
     if (cuon.current) cuon.current.scrollTop = 0;
   }
@@ -185,6 +185,30 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
       + (chua.length ? `\n\n⚠ ${chua.length} máy CHƯA KIỂM (còn màu trắng):\n${chua.join(', ')}\n\nBấm OK = các máy này đều không có thùng.` : '');
     if (!confirm(cau)) return;
     void lam(async () => { const j = await goi(API, 'POST', { kk_id: kk.id, n: moi.length }); return `✓ Đã gửi ${j.n} thùng sang app chính`; });
+  }
+
+  /** Các thùng đã quét, xếp như trên bản in: theo thứ tự máy, rồi ngoài máy, rồi lúc quét. */
+  function bang(k: Khu) {
+    const tt = (m: string | null) => { const i = m && KHU[k].nhom ? ds!.may[KHU[k].nhom!].indexOf(m) : -1; return i < 0 ? 999 : i; };
+    const co = lines.filter((l) => l.khu === k).sort((a, b) => tt(a.may) - tt(b.may) || a.created_at.localeCompare(b.created_at));
+    return (
+      <section key={k} aria-label={`Đã quét: ${KHU[k].ten}`} className={`${the} overflow-hidden`}>
+        <div className="px-3 py-2 bg-slate-200 flex justify-between gap-2 text-sm font-bold text-brand-navy"><span>{KHU[k].ten}</span><span className="whitespace-nowrap">{co.length} thùng · {kgHien(tongKg(co))} Kg</span></div>
+        {!co.length && <div className="px-3 py-3 text-sm text-brand-navy-soft">Chưa quét thùng nào</div>}
+        <div className="divide-y divide-gray-200">
+          {co.map((l, i) => (
+            <div key={l.id} className="pl-3 py-1.5 flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex justify-between gap-2 text-sm font-bold text-brand-navy"><span>{i + 1}. {l.may ?? 'Ngoài máy'}</span><span className="text-[#ea580c] whitespace-nowrap">{kgHien(l.kg)} Kg</span></div>
+                <div className="text-sm font-semibold text-brand-navy break-words">{l.item_code}</div>
+                <div className="text-xs text-brand-navy-soft break-words">{[`Chỉ thị ${chiThiHien(l.saeji)}`, gio(l.created_at), l.vi_tri, l.note].filter(Boolean).join(' · ')}</div>
+              </div>
+              <button type="button" onClick={() => sua(l)} disabled={busy} aria-label={`Sửa ${l.may ?? 'ngoài máy'} ${l.item_code} ${kgHien(l.kg)} Kg`} className="min-h-[44px] px-3 shrink-0 text-sm text-brand-teal font-semibold">Sửa</button>
+            </div>
+          ))}
+        </div>
+      </section>
+    );
   }
 
   if (kk === undefined) return <p className="text-sm text-brand-navy-soft text-center py-6">Đang tải…</p>;
@@ -210,31 +234,34 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
         <div className={`text-xs border rounded-md px-3 py-2 ${daGui ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
           {daGui ? '✅ Đã gửi app chính. Quét thêm hoặc sửa thì phải gửi lại.' : '📝 Đang quét, chưa gửi app chính'}
         </div>
-        <div className="space-y-2">
-          {khuCua(boPhan).map((k, i) => (
+        {KHU_FORM.filter((f) => KHU[f.khu[0]].bp === boPhan).map((f) => (
+        <div key={f.ten} className="space-y-2">
+          <div className="pt-1 text-sm font-bold text-brand-navy">{f.ten}</div>
+          {f.khu.map((k) => (
             <button key={k} type="button" disabled={!ds} onClick={() => doiKhu(k)}
               className="w-full min-h-[56px] px-3 rounded-lg border border-brand-navy bg-brand-navy text-white text-left text-base font-bold flex items-center justify-between gap-2 disabled:opacity-50">
-              <span>{i + 1}. {KHU[k].ten}</span><span className="text-sm font-semibold whitespace-nowrap">{dem(k)} thùng ›</span>
+              <span>{k === 'ct' ? 'Máy CT và ngoài máy' : KHU[k].ten}</span><span className="text-sm font-semibold whitespace-nowrap">{dem(k)} thùng ›</span>
             </button>
           ))}
         </div>
+        ))}
       </div>
 
       {!ds && <div className="text-sm text-amber-700 text-center">Đang tải danh sách máy… <button type="button" className="underline font-semibold" onClick={() => void taiDs()}>Tải lại</button></div>}
 
-      {ds && khu && K?.nhom && (() => {
-        const dsMay = ds.may[K.nhom], xong = dsMay.filter((m) => dem(khu, m) || khong.includes(`${khu}|${m}`)).length;
+      {ds && khu && K && (() => {
+        const dsMay = K.nhom ? ds.may[K.nhom] : [], xong = dsMay.filter((m) => dem(khu, m) || khong.includes(`${khu}|${m}`)).length;
         return (
           <Man ten="Danh sách máy" dau={<>
             <div className="flex items-center gap-2">
               <button type="button" onClick={() => doiKhu(null)} className={nutLui}>‹ Khu vực</button>
-              <div className="min-w-0 flex-1 text-right"><div className="text-base font-bold text-brand-navy leading-tight">{K.ten}</div><div className="text-xs font-semibold text-brand-navy-soft">Đã kiểm {xong}/{dsMay.length} máy</div></div>
+              <div className="min-w-0 flex-1 text-right"><div className="text-base font-bold text-brand-navy leading-tight">{K.ten}</div><div className="text-xs font-semibold text-brand-navy-soft">{K.nhom ? `Đã kiểm ${xong}/${dsMay.length} máy` : `${dem(khu)} thùng`}</div></div>
             </div>
-            <div role="status" className={`h-5 truncate text-sm font-bold ${err ? 'text-red-600' : msg ? 'text-emerald-700' : 'text-brand-navy-soft'}`}>{err || msg || 'Chọn máy để quét'}</div>
-            <div className="flex gap-3 text-xs font-semibold text-brand-navy">
+            <div role="status" className={`h-5 truncate text-sm font-bold ${err ? 'text-red-600' : msg ? 'text-emerald-700' : 'text-brand-navy-soft'}`}>{err || msg || (K.nhom ? 'Chọn máy để quét' : 'Bấm Quét thùng')}</div>
+            {K.nhom && <div className="flex gap-3 text-xs font-semibold text-brand-navy">
               {[['bg-emerald-600', 'Có thùng'], ['bg-red-600', 'Không có thùng'], ['bg-white border border-brand-navy/40', 'Chưa kiểm']].map(([c, t]) => <span key={t} className="flex items-center gap-1"><i className={`w-3 h-3 rounded-sm ${c}`} />{t}</span>)}
-            </div></>}>
-            <div className="grid grid-cols-4 gap-2">
+            </div>}</>}>
+            {K.nhom && <div className="grid grid-cols-4 gap-2">
               {dsMay.map((m) => {
                 const c = dem(khu, m), k = khong.includes(`${khu}|${m}`);
                 return (
@@ -244,8 +271,10 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
                   </button>
                 );
               })}
-            </div>
-            {K.ngoai && <button type="button" onClick={() => doiMay(NGOAI)} className={`w-full h-[52px] rounded-lg border text-[15px] font-bold ${mau(dem(khu, NGOAI), false)}`}>Ngoài máy · {dem(khu, NGOAI)} thùng</button>}
+            </div>}
+            {!K.nhom && <button type="button" onClick={() => doiMay(NGOAI)} className="w-full h-[60px] rounded-lg bg-brand-navy text-white text-base font-bold">＋ Quét thùng</button>}
+            {K.nhom && K.ngoai && <button type="button" onClick={() => doiMay(NGOAI)} className={`w-full h-[52px] rounded-lg border text-[15px] font-bold ${mau(dem(khu, NGOAI), false)}`}>Ngoài máy · {dem(khu, NGOAI)} thùng</button>}
+            {bang(khu)}
           </Man>
         );
       })()}
@@ -253,7 +282,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
       {ds && khu && K && cho !== null && (
         <Man ten="Quét thùng" cuon={cuon} dau={<>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={lui} className={nutLui}>‹ {K.nhom ? 'Danh sách máy' : 'Khu vực'}</button>
+            <button type="button" onClick={() => doiMay(null)} className={nutLui}>‹ {K.nhom ? 'Danh sách máy' : 'Danh sách'}</button>
             <div className="min-w-0 flex-1 text-right"><div className={`${cho ? 'text-xl' : 'text-base'} font-bold text-brand-navy leading-tight`}>{cho || (K.nhom ? 'CT, ngoài máy' : K.ten)}</div><div className="text-xs font-semibold text-brand-navy-soft">{cungCho.length} thùng · {kgHien(tongKg(cungCho))} Kg</div></div>
           </div>
           <div className="flex gap-2">
@@ -276,7 +305,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
               </label>
               <button type="button" onClick={luu} disabled={busy || !coHang || longDen} className="w-[104px] h-14 shrink-0 rounded-xl bg-brand-teal text-white text-lg font-bold disabled:opacity-50">{busy ? '…' : n.editId ? 'Lưu sửa' : 'Lưu'}</button>
             </div>
-            <div role="status" className={`min-h-[40px] text-sm font-semibold ${err ? 'text-red-600' : 'text-emerald-700'}`}>{err || (msg && `${msg}${!n.editId && coHang && !n.kg ? '. Thùng nữa cùng chỉ thị: gõ kg luôn' : ''}`)}</div>
+            <div role="status" className={`min-h-[40px] text-sm font-semibold ${err ? 'text-red-600' : 'text-emerald-700'}`}>{err || msg}</div>
             {!cho && <input value={n.viTri} onChange={(e) => setN({ ...n, viTri: e.target.value })} maxLength={60} placeholder="Vị trí để hàng (ví dụ: kệ A, cạnh HD-05)" aria-label="Vị trí" className={inp} />}
             <input value={n.note} onChange={(e) => setN({ ...n, note: e.target.value })} maxLength={200} placeholder="Ghi chú (nếu có)" aria-label="Ghi chú" className={inp} />
             {n.editId && <button type="button" onClick={xoaNhap} className="w-full min-h-[44px] rounded-lg border border-gray-300 text-sm font-semibold text-brand-navy">Huỷ sửa</button>}
@@ -312,6 +341,10 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
       <button type="button" onClick={() => void gui()} disabled={busy || !ds || !lines.length || !!daGui || dangDo} className="w-full min-h-[52px] rounded-xl bg-[#ea580c] text-white text-base font-bold disabled:opacity-50">
         {daGui ? '✅ Đã gửi app chính' : `📤 Gửi kiểm kê ${boPhan}`}
       </button>
+      {ds && <>
+        <div className="flex items-center justify-between gap-2 pt-1"><div className="text-base font-bold text-brand-navy">Danh sách đã quét</div><button type="button" disabled={busy} onClick={() => { setErr(''); void load(); }} className={nutLui}>Tải lại</button></div>
+        {khuCua(boPhan).map(bang)}
+      </>}
     </div>
   );
 }

@@ -8,9 +8,15 @@ export const KHU: Record<Khu, { bp: BoPhan; ten: string; nhac: string; nhom?: 'H
   hd_may: { bp: 'HD', ten: 'Trên máy HD', nhac: 'Chọn máy, quét từng thùng ở máy đó.', nhom: 'HD' },
   hd_ngoai: { bp: 'HD', ten: 'Ngoài máy, khu HD', nhac: 'Mọi thùng để ở khu HD, không nằm ở máy.', ngoai: true },
   rl_may: { bp: 'RL', ten: 'Trên máy RL, SM', nhac: 'Chỉ quét thùng CHƯA cán. Thùng đã cán chờ CT thì quét ở khu CT.', nhom: 'RL' },
-  rl_ngoai: { bp: 'RL', ten: 'Chờ RL/SM, ngoài máy', nhac: 'Thùng CHƯA cán để ở khu RL, không nằm ở máy.', ngoai: true },
-  ct: { bp: 'RL', ten: 'CT, hàng đã RL/SM', nhac: 'Thùng đã cán chờ CT và mọi thùng đang ở khu CT.', nhom: 'CT', ngoai: true },
+  rl_ngoai: { bp: 'RL', ten: 'Ngoài máy, khu RL', nhac: 'Thùng CHƯA cán để ở khu RL, không nằm ở máy.', ngoai: true },
+  ct: { bp: 'RL', ten: 'Khu vực Cutting', nhac: 'Thùng đã cán chờ CT và mọi thùng đang ở khu CT.', nhom: 'CT', ngoai: true },
 };
+/** Tên khu như form 11 khu (= tên sheet Excel app chính). */
+export const KHU_FORM: { ten: string; khu: Khu[] }[] = [
+  { ten: '1. Chờ RL/SM - khu vực HD', khu: ['hd_may', 'hd_ngoai'] },
+  { ten: '2. Chờ RL/SM - khu vực RL', khu: ['rl_may', 'rl_ngoai'] },
+  { ten: '3. Khu vực Cutting', khu: ['ct'] },
+];
 export const khuCua = (bp: BoPhan) => (Object.keys(KHU) as Khu[]).filter((k) => KHU[k].bp === bp);
 
 /** Trên mức này thì hỏi lại trước khi lưu (anh Hữu 29/12/2026). */
