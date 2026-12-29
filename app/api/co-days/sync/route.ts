@@ -30,7 +30,8 @@ export async function GET(req: Request) {
   if (e1 || e2) return NextResponse.json({ error: (e1 ?? e2)!.message }, { status: 500 });
   // Phiếu ngày cũ do APP CHÍNH XOÁ trả về thì KHÔNG tự vét gửi lại (anh Hữu 05/10/2026) — chỉ gửi khi người dùng bấm Gửi
   const oldOk = (old ?? []).filter((s) => !String((s as { last_error?: string | null }).last_error ?? '').startsWith('App chính đã xoá'));
-  const slips = [...(pend ?? []), ...oldOk];
+  // Coating 86 đi từng LOT qua /api/co-days/noi (29/12/2026), agent chỉ còn đẩy phiếu A/B 84
+  const slips = [...(pend ?? []), ...oldOk].filter((s) => (s as { stage?: string }).stage === '84');
   const out = [];
   for (const s of slips) {
     const { data: lines, error } = await supabaseAdmin

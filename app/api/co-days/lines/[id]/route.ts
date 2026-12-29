@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { canDeleteCoDayLine, canEditCoDay, parseStage, type CoStage } from '@/lib/co-day';
+import { DA_LEN_MSG, canDeleteCoDayLine, canEditCoDay, parseStage, type CoStage } from '@/lib/co-day';
 import { cleanLine, ensureDraftSlip, type LineIn } from '@/lib/co-day-server';
 
 export const runtime = 'nodejs';
@@ -16,7 +16,7 @@ async function slipOf(lineId: string): Promise<{ date: string; stage: CoStage } 
   return one?.work_date ? { date: one.work_date, stage: parseStage(one.stage) } : null;
 }
 
-// PATCH /api/co-days/lines/{id}  { line } — sửa dòng (phiếu tự về 'draft', phải Gửi lại)
+// PATCH /api/co-days/lines/{id}  { line } — sửa dòng. A/B: phiếu tự về 'draft', phải Gửi lại. Coating: chỉ dòng CHƯA lên app chính (29/12/2026)
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!canEditCoDay(session)) return NextResponse.json({ error: 'Không có quyền' }, { status: 403 });
@@ -27,6 +27,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!body?.line) return NextResponse.json({ error: 'Thiếu line' }, { status: 400 });
   const c = await cleanLine(body.line, slip.stage);
   if (c.error) return NextResponse.json({ error: c.error }, { status: 400 });
+  if (slip.stage === '86') {                       // app chính đang nhận đúng lúc này: main_at vừa ghi thì lệnh dưới không trúng dòng nào
+    const u = await supabaseAdmin.from('co_day_lines')
+      .update({ ...c.row, main_loi: null, updated_at: new Date().toISOString() }).eq('id', id).is('main_at', null).select('id');
+    if (u.error) return NextResponse.json({ error: u.error.message }, { status: 500 });
+    return u.data?.length ? NextResponse.json({ ok: true }) : NextResponse.json({ error: DA_LEN_MSG }, { status: 409 });
+  }
   const s = await ensureDraftSlip(slip.date, session!.fullName, slip.stage);
   if (s.error) return NextResponse.json({ error: s.error }, { status: 500 });
   const { error } = await supabaseAdmin.from('co_day_lines')
@@ -43,6 +49,11 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const slip = await slipOf(id);
   if (!slip) return NextResponse.json({ error: 'Không tìm thấy dòng' }, { status: 404 });
+  if (slip.stage === '86') {
+    const x = await supabaseAdmin.from('co_day_lines').delete().eq('id', id).is('main_at', null).select('id');
+    if (x.error) return NextResponse.json({ error: x.error.message }, { status: 500 });
+    return x.data?.length ? NextResponse.json({ ok: true }) : NextResponse.json({ error: DA_LEN_MSG }, { status: 409 });
+  }
   const s = await ensureDraftSlip(slip.date, session!.fullName, slip.stage);
   if (s.error) return NextResponse.json({ error: s.error }, { status: 500 });
   const { error } = await supabaseAdmin.from('co_day_lines').delete().eq('id', id);

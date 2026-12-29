@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { CO_STAGES, canDeleteCoDaySlip, canEditCoDay, canUseCoDay, isISODate, parseStage } from '@/lib/co-day';
-import { LINE_COLS, cleanLine, ensureDraftSlip, readCoDeleted, writeCoDeleted, type LineIn } from '@/lib/co-day-server';
+import { CO_STAGES, canDeleteCoDaySlip, canEditCoDay, canUseCoDay, isISODate, parseStage, vnToday } from '@/lib/co-day';
+import { LINE_COLS, cleanLine, ensureDraftSlip, lotDaNhap, readCoDeleted, writeCoDeleted, type LineIn } from '@/lib/co-day-server';
 
 export const runtime = 'nodejs';
 
@@ -41,24 +41,41 @@ export async function GET(req: Request) {
   return NextResponse.json({ date, stage, slip: slip ?? null, lines, employees: emps ?? [], machines: CO_STAGES[stage].machines });
 }
 
-// POST /api/co-days  { date, stage?, line } → thêm 1 dòng
+// POST /api/co-days  { date, stage?, line, id?, dong_y? } → thêm 1 dòng
+// Coating (29/12/2026): id = khoá điện thoại tự sinh, bấm lại / mạng chập chờn không ghi trùng · LOT đã nhập ở ngày nào rồi → 409 { trung } cho tới khi dong_y
 export async function POST(req: Request) {
   const session = await getSession();
   if (!canEditCoDay(session)) return NextResponse.json({ error: 'Không có quyền' }, { status: 403 });
-  const body = (await req.json().catch(() => null)) as { date?: string; stage?: string; line?: LineIn } | null;
+  const body = (await req.json().catch(() => null)) as { date?: string; stage?: string; line?: LineIn; id?: string; dong_y?: boolean } | null;
   if (!body || !isISODate(body.date) || !body.line) {
     return NextResponse.json({ error: 'Thiếu date hoặc line' }, { status: 400 });
   }
   const stage = parseStage(body.stage);
   const c = await cleanLine(body.line, stage);
   if (c.error) return NextResponse.json({ error: c.error }, { status: 400 });
+  const id = stage === '86' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(body.id)) ? body.id! : undefined;
+  if (stage === '86') {
+    if (body.date > vnToday()) return NextResponse.json({ error: 'Ngày Coating không được sau hôm nay' }, { status: 400 });
+    const lot = String(c.row!.lot_no);
+    if (id) {                                      // lần trước đã ghi mà điện thoại mất câu trả lời
+      const cu = await supabaseAdmin.from('co_day_lines').select('id, lot_no, weight_kg').eq('id', id).maybeSingle();
+      if (cu.error) return NextResponse.json({ error: cu.error.message }, { status: 500 });
+      if (cu.data) return cu.data.lot_no === lot && Number(cu.data.weight_kg) === Number(c.row!.weight_kg) ? NextResponse.json({ ok: true, line: cu.data })
+        : NextResponse.json({ error: 'LOT này đã lưu trước đó, xem danh sách bên dưới' }, { status: 409 });
+    }
+    if (!body.dong_y) {
+      const t = await lotDaNhap(lot, id);
+      if (t.error) return NextResponse.json({ error: t.error }, { status: 500 });
+      if (t.trung.length) return NextResponse.json({ error: 'LOT này đã nhập Coating rồi. Tải lại trang nếu không thấy câu hỏi xác nhận', trung: t.trung }, { status: 409 });
+    }
+  }
   const s = await ensureDraftSlip(body.date, session!.fullName, stage);
   if (s.error) return NextResponse.json({ error: s.error }, { status: 500 });
   const { data: last } = await supabaseAdmin
     .from('co_day_lines').select('seq_no').eq('slip_id', s.id!).order('seq_no', { ascending: false }).limit(1);
   const seq = (last?.[0]?.seq_no ?? 0) + 1;
   const { data, error } = await supabaseAdmin.from('co_day_lines')
-    .insert({ ...c.row, slip_id: s.id, seq_no: seq, created_by_name: session!.fullName })
+    .insert({ ...c.row, ...(id ? { id } : {}), slip_id: s.id, seq_no: seq, created_by_name: session!.fullName })
     .select(LINE_COLS).single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true, line: data });
@@ -75,6 +92,7 @@ export async function DELETE(req: Request) {
   const date = sp.get('date');
   const stage = parseStage(sp.get('stage'));
   if (!isISODate(date)) return NextResponse.json({ error: 'Sai date (YYYY-MM-DD)' }, { status: 400 });
+  if (stage === '86') return NextResponse.json({ error: 'Coating không còn xoá cả phiếu. LOT chưa lên app chính thì xoá từng dòng; đã lên thì báo quản lý xoá trên app chính' }, { status: 400 });
   const { data: slip } = await supabaseAdmin.from('co_day_slips')
     .select('id, uid, status, main_ref, received_at').eq('work_date', date).eq('stage', stage).maybeSingle();
   if (!slip) return NextResponse.json({ error: 'Ngày này không có phiếu' }, { status: 404 });

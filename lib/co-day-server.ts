@@ -26,7 +26,7 @@ async function findLot(stage: CoStage, key: string): Promise<{ lot?: CoLot; erro
 }
 
 export const LINE_COLS =
-  'id, seq_no, machine, lot_no, lot_label, vendor, saeji, item_code, item_name, lot_weight_kg, weight_kg, lot_qty, employee_id, employee_name, note, matched, created_by_name';
+  'id, seq_no, machine, lot_no, lot_label, vendor, saeji, item_code, item_name, lot_weight_kg, weight_kg, lot_qty, employee_id, employee_name, note, matched, created_by_name, main_at, main_loi';
 
 export type LineIn = {
   machine?: string; lot_no?: string; lot_label?: string | null; vendor?: string | null; saeji?: string | null;
@@ -76,6 +76,29 @@ export async function cleanLine(b: LineIn, stage: CoStage = '86'): Promise<{ row
       matched: b.matched !== false,
     },
   };
+}
+
+/** Dòng Coating app chính chưa ghi, cũ → mới, tối đa 200. null = đọc lỗi. */
+export async function coChuaLen(): Promise<Record<string, unknown>[] | null> {
+  const { data, error } = await supabaseAdmin.from('co_day_lines')
+    .select('id, slip_id, seq_no, machine, lot_no, lot_label, vendor, saeji, item_code, item_name, lot_weight_kg, weight_kg, lot_qty, employee_name, note, matched, created_by_name, created_at, updated_at, main_loi, co_day_slips!inner(work_date, stage)')
+    .eq('co_day_slips.stage', '86').is('main_at', null).order('created_at', { ascending: true }).limit(200);
+  if (error) { console.error('coChuaLen', error.message); return null; }
+  return (data ?? []).map(({ co_day_slips: p, ...l }) => ({ ...l, work_date: (p as unknown as { work_date: string }).work_date }));
+}
+
+/** LOT đã nhập Coating ở phiếu nào rồi (mọi ngày app tăng ca còn giữ, ~30 ngày). bo = dòng đang sửa / đang gửi lại. */
+export async function lotDaNhap(lot: string, bo?: string): Promise<{ trung: { ngay: string; machine: string; weight_kg: number; nguoi: string | null }[]; error?: string }> {
+  const { data, error } = await supabaseAdmin
+    .from('co_day_lines').select('id, slip_id, machine, weight_kg, employee_name').eq('lot_no', lot);
+  if (error) return { trung: [], error: error.message };
+  const ds = (data ?? []).filter((l) => l.id !== bo);
+  if (!ds.length) return { trung: [] };
+  const s = await supabaseAdmin.from('co_day_slips').select('id, work_date').eq('stage', '86').in('id', [...new Set(ds.map((l) => l.slip_id))]);
+  if (s.error) return { trung: [], error: s.error.message };
+  const ngay = new Map((s.data ?? []).map((x) => [x.id, x.work_date as string]));
+  return { trung: ds.filter((l) => ngay.has(l.slip_id)).map((l) => ({ ngay: ngay.get(l.slip_id)!, machine: l.machine, weight_kg: Number(l.weight_kg), nguoi: l.employee_name }))
+    .sort((a, b) => a.ngay.localeCompare(b.ngay)) };
 }
 
 /** Phiếu ngày × công đoạn: tạo nếu chưa có; có thay đổi dòng → về 'draft' + xoá synced_at (bắt buộc Gửi lại). */

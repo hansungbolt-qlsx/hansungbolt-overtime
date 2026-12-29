@@ -17,6 +17,8 @@ export async function POST(req: Request) {
   const { count } = await supabaseAdmin
     .from('co_day_lines').select('id', { count: 'exact', head: true }).eq('slip_id', slip.id);
   if (!count) return NextResponse.json({ error: 'Phiếu chưa có dòng nào' }, { status: 400 });
+  // Coating (29/12/2026): từng LOT tự lên app chính, không còn gửi phiếu. Điện thoại còn mở bản cũ bấm Gửi thì chỉ báo số dòng.
+  if (parseStage(body.stage) === '86') return NextResponse.json({ ok: true, n_lines: count });
   const now = new Date().toISOString();
   const { error } = await supabaseAdmin.from('co_day_slips')
     .update({ status: 'pending', sent_at: now, sent_by_name: session!.fullName, synced_at: null, last_error: null, updated_at: now })

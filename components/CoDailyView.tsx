@@ -2,7 +2,8 @@
 
 // SẢN LƯỢNG CO HÀNG NGÀY (anh Hữu chốt 05/10/2026) — 4 người bộ phận Coating nhập.
 // Quét tem LOT xi mạ (mã vạch 10 số) → chỉ thị · mã hàng · kg tự hiện (catalog ERP agent đẩy lên)
-// → chọn máy, sửa kg nếu cần, chọn nhân viên, ghi chú → Thêm. Cuối ngày bấm "Gửi phiếu" → app chính lưu vĩnh viễn.
+// → chọn máy, sửa kg nếu cần, chọn nhân viên, ghi chú → Thêm.
+// Coating 86 (anh Hữu 29/12/2026): lưu LOT nào app chính tự lấy LOT đó trong ~1 phút, không còn nút Gửi; đã lên thì chỉ xem. A/B 84: vẫn Gửi phiếu cuối ngày.
 // stage (06/10/2026): '86' Sản lượng CO (máy CO-01..03) · '84' Sản lượng AB công đoạn 84 (máy AB-01) — cùng 1 màn.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
@@ -47,6 +48,7 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
   currentUserFullName?: string | null; stage?: CoStage; canSend?: boolean;
 }) {
   const cfg = CO_STAGES[stage];
+  const tungLot = stage === '86';
   // Chỉ 1 máy (AB-01) → chọn sẵn (anh Hữu 06/10/2026)
   const defMachine = cfg.machines.length === 1 ? cfg.machines[0] : '';
   const [date, setDate] = useState(todayISO());
@@ -61,9 +63,13 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
 
+  const ngayRef = useRef(date);
+  useEffect(() => { ngayRef.current = date; }, [date]);
   const load = useCallback(async (dt: string) => {
-    const r = await fetch(`/api/co-days?date=${dt}&stage=${stage}`);
+    let r: Response;
+    try { r = await fetch(`/api/co-days?date=${dt}&stage=${stage}`); } catch { return; }      // mất mạng: giữ danh sách đang có
     const j = await r.json().catch(() => ({}));
+    if (dt !== ngayRef.current) return;              // đã chuyển ngày trong lúc chờ
     if (!r.ok) { setErr(j.error || 'Không tải được phiếu'); return; }
     setErr('');
     setSlip(j.slip); setLines(j.lines ?? []); setEmps(j.employees ?? []);
@@ -79,6 +85,22 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
     const t = setInterval(() => { void load(date); }, 10_000);
     return () => clearInterval(t);
   }, [slip?.status, date, load]);
+
+  // Coating: còn LOT chưa lên app chính → hỏi lại mỗi 15 giây trong 3 phút sau lần lưu cuối (máy chủ tắt buổi tối thì thôi, đỡ tốn lượt gọi); mở lại màn hình thì tải lại
+  const chuaLen = tungLot ? lines.filter((l) => !l.main_at).length : 0;
+  const [luuLuc, setLuuLuc] = useState(0);
+  useEffect(() => {
+    if (!chuaLen) return;
+    const het = (luuLuc || Date.now()) + 180_000;
+    const t = setInterval(() => { if (Date.now() > het) clearInterval(t); else if (!document.hidden) void load(date); }, 15_000);
+    return () => clearInterval(t);
+  }, [chuaLen, luuLuc, date, load]);
+  useEffect(() => {
+    if (!tungLot) return;
+    const f = () => { if (!document.hidden) void load(date); };
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, [tungLot, date, load]);
 
   // Catalog LOT xi mạ: CHỈ tải khi bấm Quét / bắt đầu gõ LOT (anh Hữu 05/10/2026: tiết kiệm gói Free),
   // 1 lần mỗi lần mở app. File gọn ≈ 110 KB (15 mã Coating, 12 tháng).
@@ -143,7 +165,7 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
     setLotChecking(false);
     // LOT đã có trong phiếu hôm nay → hỏi trước; 1 LOT có thể chia 2 lần nên đồng ý vẫn cho nhập (anh Hữu 08/10/2026).
     // Đang Sửa dòng cũ thì không hỏi. Mỗi chuỗi chỉ hỏi 1 lần (gõ tay từng phím không hỏi lặp).
-    const dup = !keepKg && !d.editId && (lot || key.length >= 10) ? lines.find((l) => l.lot_no === key) : undefined;
+    const dup = !tungLot && !keepKg && !d.editId && (lot || key.length >= 10) ? lines.find((l) => l.lot_no === key) : undefined;
     if (dup && dupAskedRef.current !== key) {
       dupAskedRef.current = key;
       const ok = confirm(`LOT ${lot?.label ?? text} ĐÃ NHẬP ở dòng ${dup.seq_no} (${dup.machine} · ${fmtKg(dup.weight_kg)} Kg) hôm nay.\n\nVẫn tiếp tục nhập LOT này (chia nhiều lần)?`);
@@ -173,6 +195,7 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
     return key ? lines.find((l) => l.lot_no === key && l.id !== d.editId) : undefined;
   }, [d.lotText, d.editId, lines]);
 
+  const luuRef = useRef<{ khoa: string; id: string } | null>(null);      // bấm Lưu lại sau khi mất mạng: cùng khoá → máy chủ không ghi trùng
   async function save() {
     setErr(''); setMsg('');
     const key = normalizeLot(d.lotText);
@@ -193,15 +216,33 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
     };
     setBusy(true);
     try {
-      const r = d.editId
+      const khoa = JSON.stringify([date, line]);
+      if (luuRef.current?.khoa !== khoa) luuRef.current = { khoa, id: crypto.randomUUID() };
+      const gui = (dong_y: boolean) => fetch('/api/co-days', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ date, stage, line, ...(tungLot ? { id: luuRef.current!.id, dong_y } : {}) }) });
+      let r = d.editId
         ? await fetch(`/api/co-days/lines/${d.editId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ line }) })
-        : await fetch('/api/co-days', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date, stage, line }) });
-      const j = await r.json().catch(() => ({}));
+        : await gui(false);
+      let j = await r.json().catch(() => ({}));
+      if (r.status === 409 && j.trung) {             // LOT đã nhập Coating, kể cả ngày khác (anh Hữu 29/12/2026)
+        const ds = (j.trung as { ngay: string; machine: string; weight_kg: number; nguoi: string | null }[])
+          .map((t) => `- ${t.ngay.split('-').reverse().join('/')} · ${t.machine} · ${fmtKg(t.weight_kg)} Kg · ${toTitleCase(t.nguoi ?? '')}`).join('\n');
+        if (!confirm(`LOT ${d.lot?.label ?? key} ĐÃ NHẬP Coating:\n${ds}\n\nChỉ nhập tiếp nếu LOT này chia nhiều lần. Vẫn lưu thêm ${fmtKg(kg)} Kg?`)) {
+          luuRef.current = null; lotTextRef.current = '';
+          setD((x) => ({ ...x, lotText: '', lot: null, manual: false, saeji: '', item: '', kg: '' }));
+          setMsg('Đã bỏ LOT trùng, quét LOT khác');
+          return;
+        }
+        r = await gui(true);
+        j = await r.json().catch(() => ({}));
+      }
       if (!r.ok) return setErr(j.error || 'Không lưu được');
-      setMsg(d.editId ? 'Đã sửa dòng' : `Đã thêm LOT ${d.lot?.label ?? key}`);
+      setMsg(d.editId ? 'Đã sửa dòng' : `Đã ${tungLot ? 'lưu' : 'thêm'} LOT ${d.lot?.label ?? key}${tungLot ? ', tự lên app chính trong khoảng 1 phút' : ''}`);
+      luuRef.current = null; setLuuLuc(Date.now());
       setD(emptyDraft(d.machine, empSel));     // giữ máy + nhân viên cho LOT kế tiếp
       dupAskedRef.current = '';                // quét lại LOT này lần sau thì hỏi lại
       await load(date);
+    } catch { setErr('Mất mạng, chưa chắc đã lưu. Bấm lưu lại, không sợ trùng');
     } finally { setBusy(false); }
   }
 
@@ -268,7 +309,12 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
           <div className="text-sm font-bold text-brand-navy">{stage === '84' ? '🔩' : '🎨'} {cfg.title} hàng ngày</div>
           <DateButton value={date} onChange={(v) => { if (!v) return; setDate(v); setD(emptyDraft(d.machine, d.employeeId)); }} />
         </div>
-        {slip && (
+        {tungLot && lines.length > 0 && (
+          <div className={`text-xs border rounded-md px-3 py-2 ${chuaLen ? STATUS.pending.c : STATUS.received.c}`}>
+            {chuaLen ? `📤 ${chuaLen} / ${lines.length} LOT chưa lên app chính. Tự lên trong khoảng 1 phút; buổi tối máy chủ tắt thì sáng hôm sau tự lên.` : `✅ Cả ${lines.length} LOT đã lên app chính`}
+          </div>
+        )}
+        {!tungLot && slip && (
           <div className={`text-xs border rounded-md px-3 py-2 ${STATUS[slip.status].c}`}>
             {STATUS[slip.status].t}
             {slip.sent_at && ` · gửi ${new Date(slip.sent_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })} bởi ${toTitleCase(slip.sent_by_name ?? '')}`}
@@ -347,7 +393,7 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
           <div className="flex gap-2">
             <button type="button" onClick={save} disabled={busy || locked}
               className="flex-1 py-2.5 rounded-xl bg-brand-teal text-white font-semibold disabled:opacity-50">
-              {d.editId ? 'Lưu sửa' : 'Thêm dòng'}
+              {d.editId ? 'Lưu sửa' : tungLot ? 'Lưu LOT' : 'Thêm dòng'}
             </button>
             {d.editId && (
               <button type="button" onClick={() => setD(emptyDraft(d.machine, d.employeeId))}
@@ -378,18 +424,23 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
                   {l.lot_weight_kg != null && Number(l.lot_weight_kg) !== Number(l.weight_kg) && ` · LOT ERP ${fmtKg(l.lot_weight_kg)} Kg`}
                 </div>
                 {l.note && <div className="text-xs text-brand-navy">📝 {l.note}</div>}
+                {tungLot && l.main_loi && !l.main_at && <div className="text-xs text-red-700 font-semibold">⚠ App chính chưa nhận: {l.main_loi}</div>}
+                {tungLot && l.main_at ? <div className="text-xs text-emerald-700 font-semibold mt-1">✅ Đã lên app chính {new Date(l.main_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</div> : (
                 <div className="flex gap-3 mt-1">
                   <button type="button" onClick={() => edit(l)} className="text-xs text-brand-teal font-semibold">Sửa</button>
                   {/* Xoá dòng: chỉ tổ trưởng (+ admin) — tổ viên chỉ Sửa (anh Hữu 07/10/2026) */}
                   {canSend && <button type="button" onClick={() => remove(l)} className="text-xs text-red-600 font-semibold">Xoá</button>}
                 </div>
+                )}
               </div>
             ))}
           </div>
         )}
         {lines.length > 0 && (
           <div className="p-4 border-t border-brand-surface-alt space-y-2">
-            {canSend ? (
+            {tungLot ? (
+              <p className="text-xs text-brand-navy-soft text-center">LOT đã lên app chính mà sai thì báo quản lý sửa trên app chính, danh sách ở đây tự đổi theo.</p>
+            ) : canSend ? (
               <button type="button" onClick={send} disabled={busy || slip?.status === 'pending'}
                 className="w-full py-3 rounded-xl bg-[#ea580c] text-white font-bold disabled:opacity-50">
                 {slip?.status === 'received' ? '✅ Đã gửi app chính — bấm để gửi lại' : slip?.status === 'pending' ? '📤 Đang đẩy sang app chính (khoảng 1 phút)…' : '📤 Gửi phiếu cuối ngày'}
@@ -398,7 +449,7 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
               <p className="text-xs text-brand-navy-soft text-center">Tổ trưởng kiểm tra và gửi phiếu cuối ngày.</p>
             )}
             <PrintJobButton type="co_day" refId={stage === '84' ? `${date}|84` : date} label="🖨 In bảng kết quả" />
-            {slip && canSend && (
+            {!tungLot && slip && canSend && (
               <button type="button" onClick={deleteSlip} disabled={busy}
                 className="w-full py-2 rounded-xl border border-red-300 text-red-700 text-sm font-semibold disabled:opacity-50">
                 🗑 Xoá phiếu ngày

@@ -56,7 +56,11 @@ export type CoLine = {
   note: string | null;
   matched: boolean;
   created_by_name: string | null;
+  main_at?: string | null;      // lúc app chính đã ghi (Coating, 29/12/2026); rỗng = chưa lên
+  main_loi?: string | null;     // câu app chính từ chối
 };
+/** Dòng Coating đã lên app chính → điện thoại chỉ xem (anh Hữu 29/12/2026). A/B 84 vẫn theo phiếu ngày như cũ. */
+export const DA_LEN_MSG = 'LOT này đã lên app chính. Cần sửa hoặc xoá thì báo quản lý sửa ở trang Tìm kiếm tổng hợp hàng Coating';
 
 export type CoSlip = {
   id: string;

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
 import { ST_KK_BUCKET, canKiemKeSt } from '@/lib/st-kk';
+import { coChuaLen } from '@/lib/co-day-server';
 import { kiemCong, kiemNhap, thieuGio, type CongData, type NhapData } from '@/lib/st-nhap';
 
 export const runtime = 'nodejs';
@@ -96,7 +97,9 @@ export async function PUT(req: Request) {
       supabaseAdmin.from('st_nhap_tep').select('ten, ver').in('ten', ['lot', 'dong']),
     ]);
     if (o.error || t.error) return loi500((o.error ?? t.error)!.message);
-    return NextResponse.json({ ops: o.data, ver: Object.fromEntries((t.data ?? []).map((r) => [r.ten, r.ver])) });
+    // LOT Coating chưa lên app chính (29/12/2026) đi chung nhịp này, khỏi thêm 1 lượt gọi mỗi phút. Đọc lỗi (vd chưa chạy SQL 38) → bỏ khoá co, phiếu Sorting vẫn chạy
+    const co = await coChuaLen();
+    return NextResponse.json({ ops: o.data, ...(co ? { co } : {}), ver: Object.fromEntries((t.data ?? []).map((r) => [r.ten, r.ver])) });
   }
   if (b?.viec === 'tep') {
     if (!['lot', 'dong'].includes(String(b.ten)) || !b.ver || !b.noi_dung) return NextResponse.json({ error: 'Thiếu tệp' }, { status: 400 });
