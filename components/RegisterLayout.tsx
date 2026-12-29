@@ -15,6 +15,7 @@ import CoDccdCard from './CoDccdCard';
 import CoProdSummaryView from './CoProdSummaryView';
 import KhoSonView from './KhoSonView';
 import StKiemKeView from './StKiemKeView';
+import CdKiemKeView from './CdKiemKeView';
 import StNhapView from './StNhapView';
 import StCongView from './StCongView';
 import StChoView from './StChoView';
@@ -23,6 +24,7 @@ import DateButton from './DateButton';
 import { chanNeuChuaLuu } from '@/lib/nvl-slips';
 import { choRoiSorting } from '@/lib/dang-nhap-do';
 import { ST_DEPT } from '@/lib/departments';
+import { boPhanKiemKe } from '@/lib/cd-kk';
 import { REMIND_DEADLINE, isoVN, remindDue } from '@/lib/stop-carry-shared';
 
 // Nhắc tổ trưởng RL kiểm tra máy dừng (anh Hữu 06/11/2026): đã mở tab Máy dừng hôm nay
@@ -51,7 +53,7 @@ const todayISO = () => {
   return `${y}-${m}-${day}`;
 };
 
-type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap' | 'st_cong' | 'pk_kk' | 'st_cho' | 'pk_cho' | 'co_cho' | 'co_kk';
+type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap' | 'st_cong' | 'pk_kk' | 'st_cho' | 'pk_cho' | 'co_cho' | 'co_kk' | 'cd_kk';
 
 // Menu 2 tầng của tổ trưởng CO (anh Hữu 25/12/2026: gom thao tác theo Coating / AB…, làm cho tài khoản anh Hiếu trước):
 // hàng trên = mục, hàng dưới = thao tác của mục. Bộ phận khác + tổ viên CO vẫn menu 1 tầng như cũ.
@@ -197,9 +199,12 @@ export default function RegisterLayout({
     tabs.push({ key: 'co_kk', label: 'Kiểm kê Coating', color: 'teal' });
   }
   if (showStopsTab) tabs.push({ key: 'stops', label: 'Máy dừng hôm nay', color: 'red' });
+  // Kiểm kê công đoạn (anh Hữu 29/12/2026): tổ trưởng HD, RL
+  const boPhanKk = boPhanKiemKe({ role: isLeader ? 'leader' : 'worker', department });
+  if (boPhanKk) tabs.push({ key: 'cd_kk', label: 'Kiểm kê', color: 'teal' });
   const moTabMayDung = () => {
     if (activeTab === 'stops') return;
-    if (!chanNeuChuaLuu(khoChuaLuu)) return;
+    if (!chanNeuChuaLuu(khoChuaLuu) || !choRoiSorting()) return;
     setActiveTab('stops');
   };
   if (showWarehouseTabs) {
@@ -323,7 +328,7 @@ export default function RegisterLayout({
                 if (t.key === activeTab) return;
                 // Đang ở màn kho mà còn việc dở (dòng chưa Lưu, hoặc cuộn mới
                 // tick chưa bấm ➕) → CHẶN HẲN, hộp một nút, bắt quay lại xử lý.
-                if (!chanNeuChuaLuu(khoChuaLuu)) return;
+                if (!chanNeuChuaLuu(khoChuaLuu) || !choRoiSorting()) return;
                 setActiveTab(t.key);
               }}
               className={`min-h-[44px] px-1 py-1 rounded-xl text-[12.5px] leading-tight tracking-tight text-center [text-wrap:balance] flex items-center justify-center font-semibold transition border ${
@@ -386,6 +391,8 @@ export default function RegisterLayout({
       {activeTab === 'st_kk' && <StKiemKeView key="st" guiDuoc={isLeader} />}
 
       {activeTab === 'pk_kk' && <StKiemKeView key="pk" ben="pk" guiDuoc={isLeader} />}
+
+      {activeTab === 'cd_kk' && boPhanKk && <CdKiemKeView boPhan={boPhanKk} />}
 
       {activeTab === 'stops' && <StopReasonsView readOnly={isQlsx} department={department} />}
 

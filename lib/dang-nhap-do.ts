@@ -9,7 +9,7 @@ export function datDangNhapDo(ten: string, bat: boolean): void {
 
 /** Chuyển mục / tab khi màn Sorting, kiểm kê đang nhập dở → hỏi lại (26/12/2026). true = được chuyển. */
 export function choRoiSorting(): boolean {
-  return ![...dangDo].some((t) => t.startsWith('st-')) || window.confirm('Đang nhập dở, chưa lưu. Chuyển mục sẽ mất phần đang nhập. Vẫn chuyển?');
+  return ![...dangDo].some((t) => t.startsWith('st-') || t.startsWith('cd-')) || window.confirm('Đang nhập dở, chưa lưu. Chuyển mục sẽ mất phần đang nhập. Vẫn chuyển?');
 }
 
 /** Phiên hết hạn: middleware chuyển API sang /login → báo đúng việc phải làm, không để "thử lại" mãi. */
