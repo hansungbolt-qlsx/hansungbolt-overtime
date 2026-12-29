@@ -129,6 +129,9 @@ export function canEditCoDay(s: { role: string; department: string | null } | nu
   if (!s) return false;
   return s.role === 'admin' || (s.department === 'CO' && (s.role === 'leader' || s.role === 'worker'));
 }
+/** LOT cũ hơn còn chờ Coating, cho lời nhắc FIFO. */
+export type LotCu = { lot: string; ngay: string; kg: number };
+
 /** Gửi phiếu cuối ngày sang app chính: CHỈ tổ trưởng CO (+ admin) — anh Hữu 06/10/2026: tổ viên chỉ quét nhập,
  *  tổ trưởng kiểm tra rồi gửi. Quên gửi thì agent vẫn tự đẩy 07:00 sáng hôm sau. */
 export function canSendCoDay(s: { role: string; department: string | null } | null): boolean {

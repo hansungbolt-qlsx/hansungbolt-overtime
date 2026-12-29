@@ -10,7 +10,7 @@ import BarcodeScanButton from './BarcodeScanButton';
 import DateButton from './DateButton';
 import PrintJobButton from './PrintJobButton';
 import { toTitleCase } from '@/lib/format';
-import { CO_STAGES, NO_LOT_MSG, decodeCoLots, normalizeLot, type CoLine, type CoLot, type CoSlip, type CoStage } from '@/lib/co-day';
+import { CO_STAGES, NO_LOT_MSG, decodeCoLots, normalizeLot, type CoLine, type CoLot, type CoSlip, type CoStage, type LotCu } from '@/lib/co-day';
 
 type Emp = { id: string; full_name: string; order_no: number };
 
@@ -20,6 +20,8 @@ const todayISO = () => {
 };
 const fmtKg = (v: number | null | undefined) =>
   v == null ? '' : Number(v).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+const dongCu = (x: LotCu) => `${x.lot.slice(0, 6)}-${x.lot.slice(6)} · về ${x.ngay.split('-').reverse().join('/')} · ${fmtKg(x.kg)} Kg`;
 
 type Draft = {
   editId: string | null;
@@ -142,6 +144,21 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
   // Nhân viên đang chọn: chọn tay > mặc định là chính người đăng nhập
   const empSel = d.employeeId || myEmpId;
 
+  // FIFO Coating (anh Hữu 29/12/2026): quét LOT mà cùng mã còn LOT về ngày trước chưa Coating → cảnh báo, VẪN lưu được (lỡ làm rồi);
+  // khung nhắc giữ lại sau khi lưu để đi tìm thùng cũ làm tiếp, tới khi quét LOT khác hoặc bấm Đã xem.
+  const [cu, setCu] = useState<{ khoa: string; nhan: string; ma: string; ds: LotCu[] } | null>(null);
+  const fifoRef = useRef('');
+  async function xemFifo(lot: CoLot) {
+    if (fifoRef.current === lot.lot) return;
+    fifoRef.current = lot.lot;
+    setCu(null);
+    let ds: LotCu[] = [];
+    try { ds = (await (await fetch(`/api/co-days/fifo?lot=${lot.lot}&ma=${encodeURIComponent(lot.item)}`, { cache: 'no-store' })).json()).cu ?? []; } catch { return; }   // mất mạng: thôi nhắc, không cản nhập
+    if (fifoRef.current.slice(0, 10) !== lot.lot || !ds.length) return;      // lưu xong mới có trả lời thì vẫn nhắc
+    setCu({ khoa: lot.lot, nhan: lot.label, ma: lot.item, ds });
+    alert(`⚠ CÒN ${ds.length} LOT CŨ HƠN CHƯA COATING\n${lot.item}\n\n${ds.slice(0, 5).map(dongCu).join('\n')}${ds.length > 5 ? `\n… và ${ds.length - 5} LOT nữa` : ''}\n\nLỡ làm LOT ${lot.label} rồi thì vẫn lưu được. Thùng tiếp theo phải tìm LOT cũ làm trước.`);
+  }
+
   // Ô LOT đổi / quét xong → hiện chữ ngay, rồi CHỜ catalog mới tra; chỉ áp kết quả nếu ô vẫn là chuỗi đó.
   // keepKg: mở Sửa dòng cũ thì giữ kg đã nhập, không thay bằng kg LOT ERP.
   const lotTextRef = useRef('');
@@ -184,6 +201,7 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
       item: lot ? lot.item : x.manual ? x.item : '',
       kg: lot && !keepKg ? String(lot.kg) : x.kg,
     }));
+    if (tungLot && lot && !keepKg && !d.editId) void xemFifo(lot);
   }
   // CO: chưa có LOT xi mạ hợp lệ thì khoá các ô còn lại (anh Hữu 07/10/2026)
   const lotKey = normalizeLot(d.lotText);
@@ -241,6 +259,7 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
       luuRef.current = null; setLuuLuc(Date.now());
       setD(emptyDraft(d.machine, empSel));     // giữ máy + nhân viên cho LOT kế tiếp
       dupAskedRef.current = '';                // quét lại LOT này lần sau thì hỏi lại
+      fifoRef.current = d.editId ? fifoRef.current : `${key}!`;   // quét lại đúng LOT này thì nhắc lại
       await load(date);
     } catch { setErr(tungLot ? 'Mất mạng, chưa chắc đã lưu. Bấm lưu lại, không sợ trùng' : 'Mất mạng, chưa chắc đã lưu. Tải lại trang, xem danh sách rồi hãy nhập tiếp');
     } finally { setBusy(false); }
@@ -350,6 +369,15 @@ export default function CoDailyView({ currentUserFullName, stage = '86', canSend
               <div><b>{d.lot.label}</b> · nhập {d.lot.date.split('-').reverse().join('/')}</div>
               <div>Chỉ thị <b>{d.lot.saeji_disp}</b> · Mã hàng <b>{d.lot.item}</b></div>
               <div className="text-brand-navy-soft">{d.lot.name} {d.lot.spec} · {d.lot.qty.toLocaleString('vi-VN')} EA · {fmtKg(d.lot.kg)} Kg</div>
+            </div>
+          )}
+          {cu && (
+            <div role="alert" className="bg-amber-50 border-2 border-amber-500 rounded-md px-3 py-2 text-sm text-amber-900 space-y-1">
+              <div className="font-bold">⚠ {cu.khoa === lotKey ? `Còn ${cu.ds.length} LOT cũ hơn chưa Coating` : `Thùng tiếp theo: tìm LOT cũ của ${cu.ma} làm trước`}</div>
+              {cu.ds.slice(0, 5).map((x) => <div key={x.lot}>{dongCu(x)}</div>)}
+              {cu.ds.length > 5 && <div>… và {cu.ds.length - 5} LOT nữa, xem ở Hàng chờ Coating</div>}
+              {cu.khoa === lotKey ? <div>Lỡ làm LOT này rồi thì vẫn lưu được.</div>
+                : <button type="button" onClick={() => setCu(null)} className="w-full min-h-[40px] rounded-md border border-amber-500 bg-white font-semibold">Đã xem</button>}
             </div>
           )}
           {d.manual && (

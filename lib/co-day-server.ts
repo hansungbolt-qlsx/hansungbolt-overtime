@@ -1,7 +1,8 @@
 // Hàm phía server dùng chung cho các route /api/co-days/* (Next.js không cho route.ts xuất hàm phụ).
 import { supabaseAdmin } from '@/lib/supabase';
-import { CO_LOTS_BUCKET, CO_STAGES, NO_LOT_MSG, coUid, decodeCoLots, normalizeLot, type CoLot, type CoStage } from '@/lib/co-day';
+import { CO_LOTS_BUCKET, CO_STAGES, NO_LOT_MSG, coUid, decodeCoLots, normalizeLot, type CoLot, type CoStage, type LotCu } from '@/lib/co-day';
 import { ST_KK_BUCKET } from '@/lib/st-kk';
+import type { CoRow } from '@/lib/st-nhap';
 
 // Catalog LOT xi mạ phía server (anh Hữu 07/10/2026: CO bắt buộc LOT có trong danh sách). Giữ trong bộ nhớ 60 giây
 // cho đỡ tải Storage (gói Free); LOT không thấy → tải lại 1 lần (catalog agent đẩy mỗi 10') rồi mới kết luận.
@@ -124,6 +125,38 @@ export async function lotDaNhap(lot: string, bo?: string): Promise<{ trung: Trun
   const trung: Trung[] = ds.filter((x) => ngay.has(x.slip_id)).map((x) => ({ ngay: ngay.get(x.slip_id)!, machine: x.machine, weight_kg: Number(x.weight_kg), nguoi: x.employee_name }));
   for (const [, n, may, kg, ten, ma] of cu) if (!ma || !con.has(ma)) trung.push({ ngay: n, machine: may, weight_kg: kg, nguoi: ten || null });
   return { trung: trung.sort((a, b) => a.ngay.localeCompare(b.ngay)) };
+}
+
+let choCo: { ver: string; co: CoRow[] } | null = null;
+
+/** Hàng chờ Coating app chính gửi sang (cùng số với tab Hàng chờ Coating). Đọc lỗi → bản đang nhớ. */
+async function hangChoCo(): Promise<CoRow[]> {
+  const t = await supabaseAdmin.from('st_nhap_tep').select('ver').eq('ten', 'dong').maybeSingle();
+  if (t.data && t.data.ver !== choCo?.ver) {
+    try {
+      const f = await supabaseAdmin.storage.from(ST_KK_BUCKET).download('st-nhap-dong.json');
+      if (f.error || !f.data) throw f.error ?? new Error('không tải được tệp');
+      const j = JSON.parse(await f.data.text()) as { ver: string; d: { co?: CoRow[] | null } };
+      if (j.d.co) choCo = { ver: j.ver, co: j.d.co };
+    } catch (e) { console.error('hangChoCo', e); }
+  }
+  return choCo?.co ?? [];
+}
+
+/** FIFO Coating (anh Hữu 29/12/2026): LOT cùng mã, ngày về TRƯỚC ngày của LOT này, còn chờ Coating. 6 số đầu của LOT = ngày về.
+ *  LOT tổ vừa nhập mà app chính chưa lấy (buổi tối máy chủ tắt) coi như đã làm. */
+export async function lotCuHon(lot: string, ma: string): Promise<LotCu[]> {
+  const ngay = `20${lot.slice(0, 2)}-${lot.slice(2, 4)}-${lot.slice(4, 6)}`;
+  const cu = (await hangChoCo()).filter((r) => r[1] === ma && r[5] < ngay);
+  if (!cu.length) return [];
+  const { data, error } = await supabaseAdmin.from('co_day_lines').select('lot_no, weight_kg, co_day_slips!inner(stage)')
+    .eq('co_day_slips.stage', '86').is('main_at', null).in('lot_no', cu.map((r) => r[0]));
+  if (error) console.error('lotCuHon', error.message);
+  const da = new Map<string, number>();
+  for (const l of data ?? []) da.set(l.lot_no, (da.get(l.lot_no) ?? 0) + Number(l.weight_kg));
+  return cu.map((r) => ({ lot: r[0], ngay: r[5], kg: Math.round((r[10] - (da.get(r[0]) ?? 0)) * 10) / 10, du: r[7] * 0.1 }))
+    .filter((r) => !da.has(r.lot) || r.kg > r.du).map(({ lot: l, ngay: n, kg }) => ({ lot: l, ngay: n, kg }))
+    .sort((a, b) => (a.lot < b.lot ? -1 : 1));
 }
 
 /** Phiếu ngày × công đoạn: tạo nếu chưa có; có thay đổi dòng → về 'draft' + xoá synced_at (bắt buộc Gửi lại). */
