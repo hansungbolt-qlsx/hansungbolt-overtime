@@ -94,15 +94,15 @@ export async function PUT(req: Request) {
     if (u.error) return loi500(u.error.message);
     const [o, t] = await Promise.all([
       supabaseAdmin.from('st_nhap_ops').select(COLS).eq('status', 'dang').order('created_at').order('id').limit(200),
-      supabaseAdmin.from('st_nhap_tep').select('ten, ver').in('ten', ['lot', 'dong']),
+      supabaseAdmin.from('st_nhap_tep').select('ten, ver').in('ten', ['lot', 'dong', 'co_cu']),
     ]);
     if (o.error || t.error) return loi500((o.error ?? t.error)!.message);
     // LOT Coating chưa lên app chính (29/12/2026) đi chung nhịp này, khỏi thêm 1 lượt gọi mỗi phút. Đọc lỗi (vd chưa chạy SQL 38) → bỏ khoá co, phiếu Sorting vẫn chạy
     const co = await coChuaLen();
-    return NextResponse.json({ ops: o.data, ...(co ? { co } : {}), ver: Object.fromEntries((t.data ?? []).map((r) => [r.ten, r.ver])) });
+    return NextResponse.json({ ops: o.data, ...(co ? { co } : {}), ver: { co_cu: null, ...Object.fromEntries((t.data ?? []).map((r) => [r.ten, r.ver])) } });   // có khoá co_cu = bản này nhận được tệp LOT đã Coating
   }
   if (b?.viec === 'tep') {
-    if (!['lot', 'dong'].includes(String(b.ten)) || !b.ver || !b.noi_dung) return NextResponse.json({ error: 'Thiếu tệp' }, { status: 400 });
+    if (!['lot', 'dong', 'co_cu'].includes(String(b.ten)) || !b.ver || !b.noi_dung) return NextResponse.json({ error: 'Thiếu tệp' }, { status: 400 });
     const up = await supabaseAdmin.storage.from(ST_KK_BUCKET).upload(`st-nhap-${b.ten}.json`, Buffer.from(JSON.stringify({ ver: b.ver, d: b.noi_dung }), 'utf8'),
       { contentType: 'application/json', upsert: true, cacheControl: '0' });
     if (up.error) return loi500(up.error.message);

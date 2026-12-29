@@ -1,6 +1,7 @@
 // Hàm phía server dùng chung cho các route /api/co-days/* (Next.js không cho route.ts xuất hàm phụ).
 import { supabaseAdmin } from '@/lib/supabase';
 import { CO_LOTS_BUCKET, CO_STAGES, NO_LOT_MSG, coUid, decodeCoLots, normalizeLot, type CoLot, type CoStage } from '@/lib/co-day';
+import { ST_KK_BUCKET } from '@/lib/st-kk';
 
 // Catalog LOT xi mạ phía server (anh Hữu 07/10/2026: CO bắt buộc LOT có trong danh sách). Giữ trong bộ nhớ 60 giây
 // cho đỡ tải Storage (gói Free); LOT không thấy → tải lại 1 lần (catalog agent đẩy mỗi 10') rồi mới kết luận.
@@ -89,18 +90,40 @@ export async function coChuaLen(): Promise<Record<string, unknown>[] | null> {
 
 export const tenNguoiNhap = (ds: { created_by_name: string | null }[]) => [...new Set(ds.map((l) => l.created_by_name).filter(Boolean))].join(', ') || null;
 
-/** LOT đã nhập Coating ở phiếu nào rồi (mọi ngày app tăng ca còn giữ, ~30 ngày). bo = dòng đang sửa / đang gửi lại. */
-export async function lotDaNhap(lot: string, bo?: string): Promise<{ trung: { ngay: string; machine: string; weight_kg: number; nguoi: string | null }[]; error?: string }> {
-  const { data, error } = await supabaseAdmin
-    .from('co_day_lines').select('id, slip_id, machine, weight_kg, employee_name').eq('lot_no', lot);
-  if (error) return { trung: [], error: error.message };
-  const ds = (data ?? []).filter((l) => l.id !== bo);
-  if (!ds.length) return { trung: [] };
-  const s = await supabaseAdmin.from('co_day_slips').select('id, work_date').eq('stage', '86').in('id', [...new Set(ds.map((l) => l.slip_id))]);
+type Trung = { ngay: string; machine: string; weight_kg: number; nguoi: string | null };
+type DongCu = [string, string, string, number, string, string];       // LOT, ngày, máy, kg, người, mã dòng (xem ct_noi.lot_da_nhap bên app chính)
+let coCu: { ver: string; m: Map<string, DongCu[]> } | null = null;
+
+/** LOT đã Coating mà app tăng ca đã dọn hoặc chưa từng có: app chính giữ vĩnh viễn, gửi sang khi có đổi (anh Hữu 29/12/2026).
+ *  Đọc lỗi thì dùng bản đang nhớ, không chặn tổ nhập LOT. */
+async function lotCu(lot: string): Promise<DongCu[]> {
+  const t = await supabaseAdmin.from('st_nhap_tep').select('ver').eq('ten', 'co_cu').maybeSingle();
+  if (t.error) console.error('lotCu', t.error.message);
+  if (t.data && t.data.ver !== coCu?.ver) {
+    try {
+      const f = await supabaseAdmin.storage.from(ST_KK_BUCKET).download('st-nhap-co_cu.json');
+      if (f.error || !f.data) throw f.error ?? new Error('không tải được tệp');
+      const j = JSON.parse(await f.data.text()) as { ver: string; d: { lots: DongCu[] } };
+      const m = new Map<string, DongCu[]>();
+      for (const d of j.d.lots) m.set(d[0], [...(m.get(d[0]) ?? []), d]);
+      coCu = { ver: j.ver, m };
+    } catch (e) { console.error('lotCu', e); }
+  }
+  return coCu?.m.get(lot) ?? [];
+}
+
+/** LOT đã nhập Coating ngày nào rồi, không giới hạn thời gian: phiếu app tăng ca còn giữ (~30 ngày) + sổ của app chính. bo = dòng đang gửi lại. */
+export async function lotDaNhap(lot: string, bo?: string): Promise<{ trung: Trung[]; error?: string }> {
+  const [l, cu] = await Promise.all([
+    supabaseAdmin.from('co_day_lines').select('id, slip_id, machine, weight_kg, employee_name').eq('lot_no', lot), lotCu(lot)]);
+  if (l.error) return { trung: [], error: l.error.message };
+  const ds = (l.data ?? []).filter((x) => x.id !== bo);
+  const s = ds.length ? await supabaseAdmin.from('co_day_slips').select('id, work_date').eq('stage', '86').in('id', [...new Set(ds.map((x) => x.slip_id))]) : { data: [], error: null };
   if (s.error) return { trung: [], error: s.error.message };
-  const ngay = new Map((s.data ?? []).map((x) => [x.id, x.work_date as string]));
-  return { trung: ds.filter((l) => ngay.has(l.slip_id)).map((l) => ({ ngay: ngay.get(l.slip_id)!, machine: l.machine, weight_kg: Number(l.weight_kg), nguoi: l.employee_name }))
-    .sort((a, b) => a.ngay.localeCompare(b.ngay)) };
+  const ngay = new Map((s.data ?? []).map((x) => [x.id, x.work_date as string])), con = new Set((l.data ?? []).map((x) => x.id));
+  const trung: Trung[] = ds.filter((x) => ngay.has(x.slip_id)).map((x) => ({ ngay: ngay.get(x.slip_id)!, machine: x.machine, weight_kg: Number(x.weight_kg), nguoi: x.employee_name }));
+  for (const [, n, may, kg, ten, ma] of cu) if (!ma || !con.has(ma)) trung.push({ ngay: n, machine: may, weight_kg: kg, nguoi: ten || null });
+  return { trung: trung.sort((a, b) => a.ngay.localeCompare(b.ngay)) };
 }
 
 /** Phiếu ngày × công đoạn: tạo nếu chưa có; có thay đổi dòng → về 'draft' + xoá synced_at (bắt buộc Gửi lại). */
