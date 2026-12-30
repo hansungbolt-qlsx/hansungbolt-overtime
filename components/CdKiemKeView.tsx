@@ -20,8 +20,6 @@ const trong = (): Nhap => ({ editId: null, text: '', item: '', kg: '', viTri: ''
 const kgHien = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
 /** Giờ quét theo giờ Việt Nam. */
 const gio = (s: string) => new Date(s).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
-/** KHSX tải lại khi chọn máy, cách lần trước ít nhất chừng này: đủ mới mà không gọi máy chủ liên tục. */
-const KHSX_CU = 10 * 60_000;
 const tongKg = (ds: CdLine[]) => ds.reduce((s, l) => s + l.kg, 0);
 
 const inp = 'w-full h-12 px-3 border border-gray-300 rounded-md text-base text-brand-navy bg-white focus:outline-none focus:ring-2 focus:ring-brand-teal';
@@ -84,17 +82,17 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
 
   // KHSX của từng máy HD: chỉ khu "Trên máy HD" dùng, để cảnh báo mã không thuộc máy. Không tải được thì vẫn quét bình thường.
   const [khsxVe, setKhsxVe] = useState<{ id: number; k: CdKhsx | null } | null>(null);      // null = chưa tải được · k null = app chính không có KHSX cho ver này
-  const khsxLuc = useRef({ id: 0, luc: 0 });
+  const khsxDaTai = useRef(0);                      // id ver đã tải: KHSX giữ nguyên từ lúc mở tới lúc chốt nên mỗi ver tải 1 lần
   const khsx = khsxVe && khsxVe.id === kkId ? khsxVe.k : undefined;
   useEffect(() => {
-    if (!kkId || khu !== 'hd_may' || (khsxLuc.current.id === kkId && Date.now() - khsxLuc.current.luc < KHSX_CU)) return;
-    khsxLuc.current = { id: kkId, luc: Date.now() };
+    if (!kkId || khu !== 'hd_may' || khsxDaTai.current === kkId) return;
+    khsxDaTai.current = kkId;
     void (async () => {
       try {
         const r = await fetch(`${API}/catalog?khsx=1`, { cache: 'no-store' });
         if (!r.ok && r.status !== 404) throw new Error();
         setKhsxVe({ id: kkId, k: r.ok ? decodeKhsx(await r.json(), kkId) : null });
-      } catch { khsxLuc.current = { id: 0, luc: 0 }; }          // chọn máy tiếp theo thì thử lại
+      } catch { khsxDaTai.current = 0; }          // chọn máy tiếp theo thì thử lại
     })();
   }, [kkId, khu, may]);
 

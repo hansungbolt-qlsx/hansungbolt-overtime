@@ -7,7 +7,7 @@ import { ST_KK_BUCKET } from '@/lib/st-kk';
 import { boPhanKiemKe, cleanCdLine, type BoPhan, type CdKk, type CdLineIn } from '@/lib/cd-kk';
 
 const tep = (bp: BoPhan) => `cd-kk-${bp.toLowerCase()}.json`;
-/** Riêng 1 tệp nhỏ: KHSX đổi giữa chừng thì thay tệp này, điện thoại khỏi tải lại cả danh sách chỉ thị. */
+/** KHSX theo máy HD lúc mở version, tệp riêng để chỉ tổ HD vào khu "Trên máy HD" mới tải. */
 const TEP_KHSX = 'cd-kk-khsx.json';
 const laBoPhan = (v: unknown): v is BoPhan => v === 'HD' || v === 'RL';
 const KK_COLS = 'id, bo_phan, so_ver, ngay, status, ghi_chu, gui_hd_at, gui_hd_by, gui_rl_at, gui_rl_by';
@@ -77,7 +77,7 @@ export async function cdGet(req: Request) {
 //   { viec: 'dong', id, gui_at? }                        có giờ gửi thì chỉ đóng khi đúng lần Gửi đó (không ai vừa sửa)
 //   { viec: 'mo_lai', id }                               app chính chốt lỗi → mở lại, giữ nguyên các dòng
 //   { viec: 'ghi_chu', id, ghi_chu }                     kkGhiChu
-//   { viec: 'khsx', id, khsx }                           KHSX trên app chính vừa đổi trong lúc kiểm kê HD đang mở
+//   KHSX chỉ nhận 1 lần lúc 'mo', giữ nguyên tới khi chốt: KHSX đổi giữa chừng không nhận (anh Hữu 30/12/2026)
 export async function cdPut(req: Request) {
   const session = await getSession();
   if (session?.role !== 'admin') return loi('Chỉ app chính được ghi', 403);
@@ -103,13 +103,6 @@ export async function cdPut(req: Request) {
     const { error: e } = await supabaseAdmin.from('cd_kk').upsert(
       { id, bo_phan: b.bo_phan, so_ver: b.so_ver, ngay: b.ngay, status: 'mo', gui_hd_at: null, gui_hd_by: null, gui_rl_at: null, gui_rl_by: null, updated_at: now }, { onConflict: 'id' });
     return e ? loi(e.message, 500) : NextResponse.json({ ok: true });
-  }
-  if (b.viec === 'khsx') {
-    const { data, error } = await supabaseAdmin.from('cd_kk').select('id').eq('id', id).eq('bo_phan', 'HD').eq('status', 'mo');
-    if (error) return loi(error.message, 500);
-    if (!data?.length) return NextResponse.json({ ok: true, n: 0 });
-    const up = await luuTep(TEP_KHSX, { kk_id: id, khsx: b.khsx ?? null });
-    return up.error ? loi(up.error.message, 500) : NextResponse.json({ ok: true, n: 1 });
   }
   if (b.viec === 'ghi_chu') return kkGhiChu('cd_kk', id, b.ghi_chu);
   if (b.viec === 'dong' || b.viec === 'mo_lai') {
