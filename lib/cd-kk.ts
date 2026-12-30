@@ -22,7 +22,8 @@ export const khuCua = (bp: BoPhan) => (Object.keys(KHU) as Khu[]).filter((k) => 
 /** Trên mức này thì hỏi lại trước khi lưu (anh Hữu 29/12/2026). */
 export const KG_HOI_LAI = 300;
 
-export type CdKk = { id: number; so_ver: number; ngay: string; status: 'mo' | 'dong'; gui_hd_at: string | null; gui_hd_by: string | null; gui_rl_at: string | null; gui_rl_by: string | null };
+/** bo_phan null = version ghép HD + RL trước 30/12/2026. */
+export type CdKk = { id: number; bo_phan: BoPhan | null; so_ver: number; ngay: string; status: 'mo' | 'dong'; gui_hd_at: string | null; gui_hd_by: string | null; gui_rl_at: string | null; gui_rl_by: string | null };
 export type CdLine = {
   id: string; bo_phan: BoPhan; khu: Khu; may: string | null; saeji: string | null; item_code: string; kg: number;
   vi_tri: string | null; note: string | null; created_by_name: string | null; created_at: string;

@@ -1,13 +1,15 @@
 'use client';
 
-// KIỂM KÊ LINE (anh Hữu chốt 30/12/2026) — nguyên liệu và phụ liệu washer là 2 ver riêng. Chọn khu → máy → gõ size hoặc mã → chọn mã → nhập số → lưu từng cuộn / thùng.
+// KIỂM KÊ LINE (anh Hữu chốt 30/12/2026) — nguyên liệu và phụ liệu washer là 2 ver riêng. Chọn khu → máy → quét tem hoặc gõ size, mã → chọn mã → nhập số → lưu từng cuộn / thùng.
 // Theo đúng nếp màn Kiểm kê HD, RL: mỗi bước 1 lớp phủ kín, lưu xong tự về danh sách, màn không nhảy; máy xanh = có, đỏ = không có, trắng = chưa kiểm.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import BarcodeScanButton from './BarcodeScanButton';
 import KkLichSu from './KkLichSu';
 import { OSo } from './StChung';
 import { choRoiSorting, datDangNhapDo, kiemPhien } from '@/lib/dang-nhap-do';
 import { KHO, KHU, decodeLineDs, doiEa, khuCua, lechTl, timMa, type Khu, type Kho, type LineDs, type LineKk, type LineMa, type LineRow } from '@/lib/line-kk';
+import { quetCuon, quetLot, type KqQuet } from '@/lib/line-quet';
 
 const API = '/api/line-kk';
 const NGOAI = '';                                    // chỗ không theo máy
@@ -15,9 +17,9 @@ const CO = 'cd-line-kk';                             // tên cờ bắt đầu b
 const SO_GOI_Y = 40;
 /** Trên mức này cho 1 lần nhập thì hỏi lại: thường là gõ dư số (cuộn nặng nhất từng nhập 1.147 Kg). */
 const HOI_LAI: Record<Kho, number> = { nvl: 1500, aux: 500000 };
-/** tuKg: washer nhập Kg rồi đổi ra EA; false = đếm thẳng EA. uid = khoá của dòng đang nhập: mạng yếu bấm Lưu lại vẫn chỉ 1 dòng. */
-type Nhap = { editId: string | null; tim: string; ma: LineMa | null; kg: string; ea: string; tuKg: boolean; viTri: string; note: string; uid: string };
-const trong = (): Nhap => ({ editId: null, tim: '', ma: null, kg: '', ea: '', tuKg: false, viTri: '', note: '', uid: crypto.randomUUID() });
+/** tuKg: washer nhập Kg rồi đổi ra EA; false = đếm thẳng EA. maQuet = số cuộn / LOT lưu kèm dòng, tem = kết quả lần quét vừa rồi. uid = khoá của dòng đang nhập: mạng yếu bấm Lưu lại vẫn chỉ 1 dòng. */
+type Nhap = { editId: string | null; tim: string; ma: LineMa | null; kg: string; ea: string; tuKg: boolean; viTri: string; note: string; maQuet: string; tem: KqQuet | null; uid: string };
+const trong = (): Nhap => ({ editId: null, tim: '', ma: null, kg: '', ea: '', tuKg: false, viTri: '', note: '', maQuet: '', tem: null, uid: crypto.randomUUID() });
 const so = (v: number, le = 0) => v.toLocaleString('en-US', { maximumFractionDigits: le });
 const doc = (s: string) => (s.trim() === '' ? NaN : Number(s.trim().replace(',', '.')));
 const gio = (s: string) => new Date(s).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
@@ -111,7 +113,7 @@ function MotKho({ kho }: { kho: Kho }) {
     try { localStorage.setItem(khoaKhong, JSON.stringify(moi)); } catch { /* không nhớ được thì lúc Gửi hỏi lại */ }
   }
 
-  const dangDo = !!n.editId || !!n.ma || n.kg !== '' || n.ea !== '' || n.note !== '';
+  const dangDo = !!n.editId || !!n.ma || n.kg !== '' || n.ea !== '' || n.note !== '' || n.maQuet !== '';
   const dangMo = !!kk && khu !== null;               // đang ở trong 1 khu: không tự tải lại trang, khoá trang nền
   useEffect(() => { datDangNhapDo(CO, dangDo || dangMo); return () => datDangNhapDo(CO, false); }, [dangDo, dangMo]);
   useEffect(() => {
@@ -134,13 +136,21 @@ function MotKho({ kho }: { kho: Kho }) {
   function doiMay(m: string | null) { if (!roi()) return; setCho(m); xoaNhap(); if (m === NGOAI) setN({ ...trong(), viTri: viTriCu }); }
   const vaoO = () => setTimeout(() => oSo.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus({ preventScroll: true }), 80);
   function chon(m: LineMa) { setErr(''); setMsg(''); setN((c) => ({ ...c, ma: m, tim: '', kg: '', ea: '', tuKg: false })); vaoO(); }
+  /** Quét tem: ra đúng 1 mã thì vào thẳng ô nhập số; không thì giữ số đã quét, chọn mã bằng tay. */
+  function quet(text: string) {
+    if (!ds) return;
+    const t = nvl ? quetCuon(text, ds) : quetLot(text, ds);
+    setErr(''); setMsg('');
+    setN((c) => ({ ...c, tem: t, maQuet: t.so, tim: '', ma: t.ma, kg: '', ea: '', tuKg: false }));
+    if (t.ma) vaoO();
+  }
   /** Mã của 1 dòng đã lưu; danh mục lạ thì vẫn sửa được bằng chính số đã lưu. */
   const maCua = (l: LineRow): LineMa => ds?.tra.get(l.item_code) ?? { ma: l.item_code, ten: '', size: '', ton: 0, tl: l.tl_1ea };
 
   async function goi(url: string, method: string, body?: unknown) {
     const r = kiemPhien(await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }));
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'Chưa lưu được, thử lại');
+    if (!r.ok) throw Object.assign(new Error(j.error || 'Chưa lưu được, thử lại'), { trung: !!j.trung });
     return j;
   }
   async function lam(viec: () => Promise<string>) {
@@ -167,15 +177,19 @@ function MotKho({ kho }: { kho: Kho }) {
     if (v > HOI_LAI[kho] && !confirm(`${hien(v)} cho 1 ${vat}, trên ${hien(HOI_LAI[kho])}. Đúng số này?`)) return;
     // nghi nhập trùng = cùng chỗ + cùng mã + cùng số: hỏi, không chặn. Bấm Lưu lại do mạng yếu (cùng uid) và sửa mà không đổi mã, số thì không hỏi
     const cu = n.editId ? lines.find((l) => l.id === n.editId) : undefined;
-    const trung = cu && luong(cu) === v && cu.item_code === n.ma.ma ? undefined : cungCho.find((l) => l.id !== n.editId && l.id !== n.uid && l.item_code === n.ma!.ma && luong(l) === v);
+    const trung = cu && luong(cu) === v && cu.item_code === n.ma.ma ? undefined : cungCho.find((l) => l.id !== n.editId && l.id !== n.uid && !(nvl && n.maQuet && l.ma_quet) && l.item_code === n.ma!.ma && luong(l) === v);
     if (trung && !confirm(`⚠ CÓ THỂ NHẬP TRÙNG\n\n${noi} đã có 1 ${vat} ${hien(v)} của mã ${n.ma.ma}, nhập lúc ${gio(trung.created_at)}.\n\nOK = đây là ${vat} khác, lưu thêm.\nHuỷ = nhập trùng, không lưu.`)) {
       setMsg(''); return setErr('Chưa lưu. Nhập trùng thì quay lại danh sách; gõ nhầm số thì sửa rồi Lưu');
     }
-    const line = { khu, may: cho || null, item_code: n.ma.ma, kg, ea, tl_1ea: !nvl && theoKg ? tl : null, vi_tri: n.viTri, note: n.note };
+    const line = { khu, may: cho || null, item_code: n.ma.ma, kg, ea, tl_1ea: !nvl && theoKg ? tl : null, vi_tri: n.viTri, note: n.note, ma_quet: n.maQuet };
     const ma = n.ma.ma;
     void lam(async () => {
-      if (n.editId) await goi(`${API}/lines/${n.editId}`, 'PATCH', { line });
-      else await goi(`${API}/lines`, 'POST', { id: n.uid, kk_id: kk.id, line });
+      const ghi = (trung_ok: boolean) => (n.editId ? goi(`${API}/lines/${n.editId}`, 'PATCH', { line, trung_ok }) : goi(`${API}/lines`, 'POST', { id: n.uid, kk_id: kk.id, line, trung_ok }));
+      try { await ghi(false); } catch (e) {
+        if (!(e as { trung?: boolean }).trung) throw e;
+        if (!confirm(`⚠ CUỘN NÀY ĐÃ NHẬP\n\n${(e as Error).message}.\n\nOK = cuộn khác có cùng số, lưu thêm.\nHuỷ = nhập trùng, không lưu.`)) throw new Error('Chưa lưu. Cuộn này đã nhập rồi');
+        await ghi(true);
+      }
       if (cho) danhDau(cho, false); else if (!n.editId) setViTriCu(n.viTri);
       setCho(null); setN(trong());
       return `✓ ${noi}: ${n.editId ? 'đã sửa' : 'đã lưu'} ${ma} · ${hien(v)}`;
@@ -185,7 +199,7 @@ function MotKho({ kho }: { kho: Kho }) {
     if (!roi()) return;
     setErr(''); setMsg(''); setKhu(l.khu); setCho(l.may ?? NGOAI);
     // dòng nhập bằng Kg giữ đúng trọng lượng 1 EA đã dùng lúc lưu
-    setN({ editId: l.id, tim: '', ma: l.tl_1ea ? { ...maCua(l), tl: l.tl_1ea } : maCua(l), kg: l.kg === null ? '' : String(l.kg), ea: l.kg === null ? String(l.ea ?? '') : '', tuKg: !nvl && l.kg !== null, viTri: l.vi_tri ?? '', note: l.note ?? '', uid: '' });
+    setN({ editId: l.id, tim: '', ma: l.tl_1ea ? { ...maCua(l), tl: l.tl_1ea } : maCua(l), kg: l.kg === null ? '' : String(l.kg), ea: l.kg === null ? String(l.ea ?? '') : '', tuKg: !nvl && l.kg !== null, viTri: l.vi_tri ?? '', note: l.note ?? '', maQuet: l.ma_quet ?? '', tem: null, uid: '' });
   }
   /** Nhiều cuộn / thùng cùng mã ở 1 chỗ: khỏi tìm lại mã, chỉ gõ số. */
   function themCungMa(l: LineRow) {
@@ -219,7 +233,7 @@ function MotKho({ kho }: { kho: Kho }) {
 
   const moTa = (l: LineRow) => {
     const m = (ds ?? dsCu)?.tra.get(l.item_code);
-    return [m && [m.ten, m.size].filter(Boolean).join(' '), !nvl && l.kg !== null && `${so(l.kg, 3)} Kg ÷ ${l.tl_1ea} g`, gio(l.created_at), l.vi_tri, l.note].filter(Boolean).join(' · ');
+    return [m && [m.ten, m.size].filter(Boolean).join(' '), !nvl && l.kg !== null && `${so(l.kg, 3)} Kg ÷ ${l.tl_1ea} g`, l.ma_quet && `${nvl ? 'Cuộn' : 'LOT'} ${l.ma_quet}`, gio(l.created_at), l.vi_tri, l.note].filter(Boolean).join(' · ');
   };
   const het = (ma: string) => !((ds?.tra.get(ma)?.ton ?? 0) > 0);
   const theHet = <span className="inline-block rounded bg-amber-100 text-amber-900 text-[11px] font-bold px-1.5 py-0.5">Hết tồn Line ERP</span>;
@@ -272,7 +286,7 @@ function MotKho({ kho }: { kho: Kho }) {
       </div>
     );
   }
-  const lech = nvl ? 0 : lechTl(tl);
+  const lech = nvl ? 0 : lechTl(tl), coQuet = !!(nvl ? ds?.cuon : ds?.lot);
 
   return (
     <div className="space-y-3">
@@ -325,10 +339,18 @@ function MotKho({ kho }: { kho: Kho }) {
             <button type="button" onClick={() => doiMay(null)} className={nutLui}>‹ Danh sách</button>
             <div className="min-w-0 flex-1 text-right"><div className={`${cho ? 'text-xl' : 'text-base'} font-bold text-brand-navy leading-tight`}>{cho || K.ten}</div><div className="text-xs font-semibold text-brand-navy-soft">{cungCho.length} {vat} · {tong(cungCho)}</div></div>
           </div>
-          {!n.ma && <input value={n.tim} onChange={(e) => { setErr(''); setMsg(''); setN({ ...n, tim: e.target.value }); }} autoComplete="off" autoCapitalize="characters" placeholder={nvl ? 'Gõ size hoặc mã nguyên liệu' : 'Gõ mã, tên hoặc size washer'} aria-label="Tìm mã" className={inp} />}
+          {!n.ma && !coQuet && <div className="text-xs font-semibold text-amber-800">Ver này mở trước khi có quét tem. App chính mở ver mới thì quét được.</div>}
+          {!n.ma && <div className="flex gap-2"><input value={n.tim} onChange={(e) => { setErr(''); setMsg(''); setN({ ...n, tim: e.target.value }); }} autoComplete="off" autoCapitalize="characters" placeholder={nvl ? 'Gõ size hoặc mã' : 'Gõ mã, tên, size'} aria-label="Tìm mã" className={`${inp} min-w-0`} />
+            {coQuet && <div className="shrink-0 flex"><BarcodeScanButton label={nvl ? '📷 Quét tem' : '📷 Quét LOT'} onScan={quet} /></div>}</div>}
         </>}>
           {!n.ma ? <>
             {err && <div role="status" className="text-sm font-semibold text-red-600">{err}</div>}
+            {n.tem && !n.tim && (
+              <div role="alert" data-testid="tem" className="rounded-md border border-amber-400 bg-amber-50 p-3 space-y-2">
+                <div className="text-sm font-semibold text-amber-900 break-words">{n.tem.tin}</div>
+                {n.tem.goiY.map((m) => <button key={m.ma} type="button" onClick={() => chon(m)} className="w-full min-h-[48px] px-3 rounded-lg border border-brand-navy bg-white text-left text-base font-bold text-brand-navy">{m.ma} <span className="text-xs font-semibold">{m.ten} · {m.size}</span></button>)}
+              </div>
+            )}
             {cho && !cungCho.length && !n.tim && (khong.includes(cho)
               ? <button type="button" onClick={() => danhDau(cho, false)} className="w-full min-h-[52px] rounded-xl bg-red-600 text-white text-base font-bold">Đã đánh dấu không có {vat} · Bỏ dấu</button>
               : <button type="button" disabled={busy} onClick={() => { danhDau(cho, true); doiMay(null); }} className="w-full min-h-[52px] rounded-xl border-2 border-red-600 bg-white text-red-600 text-base font-bold">Máy này không có {vat} nào</button>)}
@@ -353,8 +375,18 @@ function MotKho({ kho }: { kho: Kho }) {
                   {n.ma.ton > 0 ? <div className="text-xs font-semibold text-emerald-800">Tồn Line ERP: {hien(n.ma.ton)}</div>
                     : <div role="alert" className="text-sm font-bold text-amber-900">⚠ Mã này hết tồn Line trên ERP. Đúng mã thì vẫn lưu.</div>}
                 </div>
-                <button type="button" onClick={() => setN({ ...n, ma: null, kg: '', ea: '', tuKg: false })} className={nutLui}>Đổi mã</button>
+                <button type="button" onClick={() => setN({ ...n, ma: null, kg: '', ea: '', tuKg: false, ...(n.tem?.ma ? { tem: null, maQuet: '' } : {}) })} className={nutLui}>Đổi mã</button>
               </div>
+              {(n.maQuet || n.tem?.ma) && (
+                <div data-testid="tem" className="rounded-md border border-gray-300 bg-slate-50 px-3 py-2 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 text-sm font-semibold text-brand-navy break-words">{n.tem?.ma ? `✓ ${n.tem.tin}` : `${nvl ? 'Số trên tem' : 'LOT'}: ${n.maQuet}`}</div>
+                    {n.maQuet && <button type="button" onClick={() => setN({ ...n, maQuet: '', tem: null })} aria-label="Bỏ số đã quét" className="shrink-0 min-h-[40px] px-2 text-sm font-semibold text-red-600">Bỏ số</button>}
+                  </div>
+                  {n.tem?.canhBao && <div className="text-sm font-bold text-amber-900">⚠ {n.tem.canhBao}</div>}
+                  {nvl && !!n.tem?.kg && <button type="button" onClick={() => setN({ ...n, kg: String(n.tem!.kg) })} className="w-full min-h-[44px] rounded-lg border border-brand-teal bg-white text-sm font-bold text-brand-teal">Cuộn còn nguyên: lấy {so(n.tem.kg, 1)} Kg</button>}
+                </div>
+              )}
               <div ref={oSo} className="space-y-2">
                 {nvl ? (
                   <label className="block text-sm font-semibold text-brand-navy">Kg thực tế của cuộn

@@ -3,8 +3,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 
-/** loc = lọc ver (Line: kho) · locDong = lọc dòng (HD-RL: bộ phận nào xem phần đó). */
-type Bo = { kk: string; lines: string; kkCols: string; lineCols: string; loc?: [string, string]; locDong?: [string, string] };
+/** loc = lọc ver (Line: kho) · hoac = điều kiện HOẶC của ver (HD-RL: ver của mình + ver ghép cũ) · locDong = lọc dòng (HD-RL: bộ phận nào xem phần đó). */
+type Bo = { kk: string; lines: string; kkCols: string; lineCols: string; loc?: [string, string]; hoac?: string; locDong?: [string, string] };
 const loi = (error: string, status: number) => NextResponse.json({ error }, { status });
 
 // GET ?xem=ds → mọi ver đã đóng, mới nhất trước, kèm số dòng · GET ?xem=N → ver N + các dòng
@@ -12,6 +12,7 @@ export async function kkLichSu(b: Bo, xem: string) {
   if (xem === 'ds') {
     let q = supabaseAdmin.from(b.kk).select(`${b.kkCols}, updated_at`).eq('status', 'dong');
     if (b.loc) q = q.eq(...b.loc);
+    if (b.hoac) q = q.or(b.hoac);
     const { data, error } = await q.order('so_ver', { ascending: false });
     if (error) return loi(error.message, 500);
     const vers = (data ?? []) as unknown as { id: number }[];
@@ -27,6 +28,7 @@ export async function kkLichSu(b: Bo, xem: string) {
   if (!Number.isInteger(id) || id <= 0) return loi('Sai ver', 400);
   let q = supabaseAdmin.from(b.kk).select(`${b.kkCols}, updated_at`).eq('id', id).eq('status', 'dong');
   if (b.loc) q = q.eq(...b.loc);
+  if (b.hoac) q = q.or(b.hoac);
   const { data: kk, error } = await q.maybeSingle();
   if (error) return loi(error.message, 500);
   if (!kk) return loi('Không có ver này, hoặc ver chưa đóng', 404);

@@ -1,6 +1,6 @@
 'use client';
 
-// KIỂM KÊ CÔNG ĐOẠN HD + RL (anh Hữu chốt 29/12/2026) — chọn khu → danh sách máy → quét của 1 máy. Khu nào cũng vậy: lưu xong 1 thùng thì tự về danh sách,
+// KIỂM KÊ HD, KIỂM KÊ RL: 2 version độc lập (anh Hữu chốt 29/12, tách riêng 30/12/2026) — chọn khu → danh sách máy → quét của 1 máy. Khu nào cũng vậy: lưu xong 1 thùng thì tự về danh sách,
 // dưới danh sách có bảng các thùng đã quét để tổ trưởng dò lại. Máy xanh = có thùng, đỏ = tổ trưởng bấm "không có thùng nào", trắng = chưa kiểm.
 // MÀN KHÔNG ĐƯỢC NHẢY (anh Hữu 29/12/2026, sau khi quét thử): mỗi bước là 1 lớp phủ kín chồng lên nhau, không cuộn trang; quay lại thì danh sách máy
 // đứng yên chỗ cũ; khung mã hàng và dòng thông báo chừa chỗ sẵn nên nút Lưu không xô; mọi ô cần gõ nằm trên bàn phím.
@@ -233,8 +233,8 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
   if (!kk) {
     return (
       <div className={`${the} p-5 text-center space-y-3`}>
-        <div className="text-base font-bold text-brand-navy">Chưa mở kiểm kê</div>
-        <p className="text-sm text-brand-navy-soft">App chính mở version kiểm kê thì ở đây mới quét được.</p>
+        <div className="text-base font-bold text-brand-navy">Chưa mở kiểm kê {boPhan}</div>
+        <p className="text-sm text-brand-navy-soft">App chính mở version kiểm kê {boPhan} thì ở đây mới quét được.</p>
         {err && <div className="text-sm text-red-600">{err}</div>}
         <button type="button" onClick={() => { setErr(''); void load(); }} className="px-5 py-2.5 rounded-xl border border-brand-teal text-brand-teal font-semibold">Tải lại</button>
         {lichSu}

@@ -1,5 +1,6 @@
 // KIỂM KÊ LINE — nguyên liệu và phụ liệu washer (anh Hữu chốt 30/12/2026). App chính mở ver → tài khoản qlsx, anh Cường nhập từng cuộn / thùng → Gửi → app chính chốt.
-// 2 kho = 2 ver riêng, không chờ nhau. Chưa có tem: gõ size hoặc mã để tìm. Mã hết tồn Line trên ERP: báo, vẫn cho lưu. Dầu không kiểm ở đây.
+// 2 kho = 2 ver riêng, không chờ nhau. Quét tem (lib/line-quet.ts) hoặc gõ size, mã để tìm. Mã hết tồn Line trên ERP: báo, vẫn cho lưu. Dầu không kiểm ở đây.
+import { SO_QUET_MAX, theoSoCuon, type Cuon, type Lot } from '@/lib/line-quet';
 
 export type Kho = 'nvl' | 'aux';
 export type Khu = 'hd_may' | 'nvl_cho' | 'sm_may' | 'w_ngoai' | 'w_du';
@@ -20,11 +21,11 @@ export const khuCua = (kho: Kho) => (Object.keys(KHU) as Khu[]).filter((k) => KH
 export type LineKk = { id: number; kho: Kho; so_ver: number; ngay: string; status: 'mo' | 'dong'; sent_at: string | null; sent_by_name: string | null };
 export type LineRow = {
   id: string; khu: Khu; may: string | null; item_code: string; kg: number | null; ea: number | null; tl_1ea: number | null;
-  vi_tri: string | null; note: string | null; created_by_name: string | null; created_at: string;
+  vi_tri: string | null; note: string | null; ma_quet: string | null; created_by_name: string | null; created_at: string;
 };
 /** ton = tồn Line trên ERP lúc mở ver (nvl: Kg, washer: EA) · tl = trọng lượng thành phẩm 1 EA (gam) trên ERP. */
 export type LineMa = { ma: string; ten: string; size: string; ton: number; tl: number | null };
-export type LineDs = { kkId: number; ma: LineMa[]; tra: Map<string, LineMa>; may: string[] };
+export type LineDs = { kkId: number; ma: LineMa[]; tra: Map<string, LineMa>; may: string[]; cuon: Cuon[] | null; soCuon: Map<string, Cuon[]> | null; lot: Map<string, Lot> | null };
 
 /** Chỉ 2 tài khoản này (anh Hữu 30/12/2026). qlsx là admin (vào /dashboard), anh Cường vào /register. */
 export function canKiemKeLine(s: { username?: string } | null | undefined): boolean {
@@ -32,11 +33,14 @@ export function canKiemKeLine(s: { username?: string } | null | undefined): bool
 }
 export const laKho = (v: unknown): v is Kho => v === 'nvl' || v === 'aux';
 
-/** { kk_id, items: [[mã, tên, size, tồn Line, TL 1EA]], may: [...] } */
+/** { kk_id, items: [[mã, tên, size, tồn Line, TL 1EA]], may: [...], cuon?: [[số cuộn, lot, mã, kg, 1 = còn ở Main, ngày xuất]], lot?: [[mã vạch 10 số, mã, NCC, EA]] }
+ *  cuon / lot null = ver mở từ trước khi có quét tem. */
 export function decodeLineDs(j: unknown): LineDs {
-  const o = (j ?? {}) as { kk_id?: number; items?: [string, string, string, number, number | null][]; may?: string[] };
+  const o = (j ?? {}) as { kk_id?: number; items?: [string, string, string, number, number | null][]; may?: string[]; cuon?: [string, string | null, string, number, number, string | null][]; lot?: [string, string, string, number][] };
   const ma = (Array.isArray(o.items) ? o.items : []).map(([m, ten, size, ton, tl]): LineMa => ({ ma: m, ten: ten ?? '', size: size ?? '', ton: Number(ton) || 0, tl: Number(tl) > 0 ? Number(tl) : null }));
-  return { kkId: Number(o.kk_id) || 0, ma, tra: new Map(ma.map((x) => [x.ma, x])), may: Array.isArray(o.may) ? o.may : [] };
+  const cuon = Array.isArray(o.cuon) ? o.cuon.map(([so, lot, m, kg, main, ngay]): Cuon => ({ so, lot, ma: m, kg: Number(kg) || 0, main: main === 1, ngay })) : null;
+  const lot = Array.isArray(o.lot) ? new Map(o.lot.map(([k, m, ncc, sl]): [string, Lot] => [k, { ma: m, ncc: ncc ?? '', sl: Number(sl) || 0 }])) : null;
+  return { kkId: Number(o.kk_id) || 0, cuon, soCuon: cuon && theoSoCuon(cuon), lot, ma, tra: new Map(ma.map((x) => [x.ma, x])), may: Array.isArray(o.may) ? o.may : [] };
 }
 
 const chuan = (s: string) => s.toLowerCase().replace(/,/g, '.');
@@ -57,7 +61,7 @@ export const doiEa = (kg: number, tl: number) => Math.round((kg * 1000) / tl);
 /** TL trên ERP chỉ có 2 số lẻ: 1 EA dưới 0,1 g thì riêng phần làm tròn đã lệch trên 5 %. Trả % lệch, không đáng kể thì 0. */
 export const lechTl = (tl: number | null) => (tl && tl < 0.1 ? Math.round((0.005 / tl) * 100) : 0);
 
-export type LineIn = { khu?: string; may?: string | null; item_code?: string | null; kg?: number | null; ea?: number | null; tl_1ea?: number | null; vi_tri?: string | null; note?: string | null };
+export type LineIn = { khu?: string; may?: string | null; item_code?: string | null; kg?: number | null; ea?: number | null; tl_1ea?: number | null; vi_tri?: string | null; note?: string | null; ma_quet?: string | null };
 export type LineClean = Omit<LineRow, 'id' | 'created_by_name' | 'created_at'>;
 export function cleanLine(b: LineIn, kho: Kho): { row?: LineClean; error?: string } {
   const khu = b.khu as Khu;
@@ -83,5 +87,5 @@ export function cleanLine(b: LineIn, kho: Kho): { row?: LineClean; error?: strin
     if (!Number.isInteger(ea) || ea <= 0 || ea >= 1e9) return { error: 'Số EA phải là số nguyên lớn hơn 0' };
   }
   const chu = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n) || null;
-  return { row: { khu, may, item_code: item, kg, ea, tl_1ea: tl, vi_tri: chu(b.vi_tri, 60), note: chu(b.note, 200) } };
+  return { row: { khu, may, item_code: item, kg, ea, tl_1ea: tl, vi_tri: chu(b.vi_tri, 60), note: chu(b.note, 200), ma_quet: chu(b.ma_quet, SO_QUET_MAX) } };
 }

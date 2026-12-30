@@ -4,11 +4,11 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
 import { kkLichSu } from '@/lib/kk-lich-su-server';
 import { ST_KK_BUCKET } from '@/lib/st-kk';
-import { canKiemKeLine, cleanLine, laKho, type Kho, type LineIn, type LineKk } from '@/lib/line-kk';
+import { KHU, canKiemKeLine, cleanLine, laKho, type Kho, type Khu, type LineIn, type LineKk } from '@/lib/line-kk';
 
 const tep = (kho: Kho) => `line-kk-${kho}.json`;
 const KK_COLS = 'id, kho, so_ver, ngay, status, sent_at, sent_by_name';
-const LINE_COLS = 'id, khu, may, item_code, kg, ea, tl_1ea, vi_tri, note, created_by_name, created_at, updated_at';
+const LINE_COLS = 'id, khu, may, item_code, kg, ea, tl_1ea, vi_tri, note, ma_quet, created_by_name, created_at, updated_at';
 const DA_DONG = 'Ver kiểm kê này đã đóng ở app chính';
 const loi = (error: string | undefined, status: number) => NextResponse.json({ error }, { status });
 const camVao = () => loi('Tài khoản này không kiểm kê Line', 403);
@@ -62,13 +62,13 @@ export async function lineGet(req: Request) {
 }
 
 // PUT — CHỈ app chính (admin)
-//   { viec: 'mo', id, kho, so_ver, ngay, items, may }   lưu danh mục + máy rồi mới bật
+//   { viec: 'mo', id, kho, so_ver, ngay, items, may, cuon | lot }   lưu danh mục + máy rồi mới bật
 //   { viec: 'dong', id, sent_at? }                      có giờ gửi thì chỉ đóng khi đúng lần Gửi đó (không ai vừa sửa)
 //   { viec: 'mo_lai', id }                              app chính chốt lỗi → mở lại, giữ nguyên các dòng
 export async function linePut(req: Request) {
   const session = await getSession();
   if (session?.role !== 'admin') return loi('Chỉ app chính được ghi', 403);
-  const b = (await req.json().catch(() => null)) as { viec?: string; id?: number; kho?: string; so_ver?: number; ngay?: string; sent_at?: string; items?: unknown[]; may?: unknown[] } | null;
+  const b = (await req.json().catch(() => null)) as { viec?: string; id?: number; kho?: string; so_ver?: number; ngay?: string; sent_at?: string; items?: unknown[]; may?: unknown[]; cuon?: unknown[]; lot?: unknown[] } | null;
   const id = Number(b?.id);
   if (!b || !Number.isInteger(id) || id <= 0) return loi('Thiếu id', 400);
   const now = new Date().toISOString();
@@ -83,7 +83,7 @@ export async function linePut(req: Request) {
     if (e0) return loi(e0.message, 500);
     if (cu?.length) return loi(`Ver id ${id} đã có dòng nhập`, 409);
     const up = await supabaseAdmin.storage.from(ST_KK_BUCKET).upload(
-      tep(b.kho), Buffer.from(JSON.stringify({ kk_id: id, items: b.items, may: b.may }), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+      tep(b.kho), Buffer.from(JSON.stringify({ kk_id: id, items: b.items, may: b.may, cuon: b.cuon, lot: b.lot }), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
     if (up.error) return loi(up.error.message, 500);
     const { error: e } = await supabaseAdmin.from('line_kk').upsert(
       { id, kho: b.kho, so_ver: b.so_ver, ngay: b.ngay, status: 'mo', sent_at: null, sent_by_name: null, updated_at: now }, { onConflict: 'id' });
@@ -128,11 +128,21 @@ export async function lineDanhMuc(req: Request) {
   return new NextResponse(await data.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
-// POST { id, kk_id, line } — ghi 1 cuộn / thùng. id do điện thoại sinh: mạng yếu gửi lại cùng id thì vẫn 1 dòng.
+/** Nguyên liệu: 1 cuộn chỉ nằm 1 chỗ. Số cuộn này đã có trong ver (kể cả tài khoản kia nhập) → trả câu để điện thoại hỏi lại; có thể 2 cuộn chung số nên không cấm. */
+async function trungCuon(kkId: number, id: string, row: { khu: string; ma_quet: string | null }): Promise<NextResponse | null> {
+  if (!row.ma_quet || KHU[row.khu as Khu].kho !== 'nvl') return null;
+  const { data, error } = await supabaseAdmin.from('line_kk_lines').select('khu, may, kg, created_by_name, created_at').eq('kk_id', kkId).eq('ma_quet', row.ma_quet).neq('id', id).order('created_at').limit(1);
+  if (error) return loi(error.message, 500);
+  if (!data?.length) return null;
+  const d = data[0], luc = new Date(d.created_at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
+  return NextResponse.json({ error: `Cuộn ${row.ma_quet} đã nhập ở ${d.may ?? KHU[d.khu as Khu].ten}, ${Number(d.kg).toLocaleString('en-US')} Kg, lúc ${luc} (${d.created_by_name ?? ''})`, trung: true }, { status: 409 });
+}
+
+// POST { id, kk_id, line, trung_ok? } — ghi 1 cuộn / thùng. id do điện thoại sinh: mạng yếu gửi lại cùng id thì vẫn 1 dòng.
 export async function lineThem(req: Request) {
   const session = await getSession();
   if (!canKiemKeLine(session)) return camVao();
-  const b = (await req.json().catch(() => null)) as { id?: string; kk_id?: number; line?: LineIn } | null;
+  const b = (await req.json().catch(() => null)) as { id?: string; kk_id?: number; line?: LineIn; trung_ok?: boolean } | null;
   const kkId = Number(b?.kk_id) || 0;
   if (!UID.test(String(b?.id))) return loi('Thiếu khoá dòng', 400);
   const { data: ver, error: e1 } = await supabaseAdmin.from('line_kk').select('kho').eq('id', kkId).maybeSingle();
@@ -143,6 +153,8 @@ export async function lineThem(req: Request) {
   const { data: cu, error: e0 } = await supabaseAdmin.from('line_kk_lines').select('kk_id').eq('id', b!.id!).maybeSingle();
   if (e0) return loi(e0.message, 500);
   if (cu && cu.kk_id !== kkId) return loi('Dòng này đã lưu ở ver khác', 409);
+  const t = b!.trung_ok ? null : await trungCuon(kkId, b!.id!, c.row);
+  if (t) return t;
   const m = await moDeSua(kkId);
   if (!m.kho) return loi(m.error, 409);
   const { data, error } = await supabaseAdmin.from('line_kk_lines')
@@ -152,8 +164,8 @@ export async function lineThem(req: Request) {
 
 async function dongCu(id: string) {
   if (!UID.test(id)) return null;
-  const { data } = await supabaseAdmin.from('line_kk_lines').select('kk_id, khu, may').eq('id', id).maybeSingle();
-  return data as { kk_id: number; khu: string; may: string | null } | null;
+  const { data } = await supabaseAdmin.from('line_kk_lines').select('kk_id, khu, may, ma_quet').eq('id', id).maybeSingle();
+  return data as { kk_id: number; khu: string; may: string | null; ma_quet: string | null } | null;
 }
 
 // PATCH { line } — sửa mã, số lượng, vị trí, ghi chú. Khu + máy không đổi: để nhầm máy thì xoá rồi nhập lại.
@@ -161,9 +173,11 @@ export async function lineSua(id: string, req: Request) {
   if (!canKiemKeLine(await getSession())) return camVao();
   const cu = await dongCu(id);
   if (!cu) return loi('Không tìm thấy dòng', 404);
-  const b = (await req.json().catch(() => null)) as { line?: LineIn } | null;
+  const b = (await req.json().catch(() => null)) as { line?: LineIn; trung_ok?: boolean } | null;
   const c = cleanLine({ ...(b?.line ?? {}), khu: cu.khu, may: cu.may }, cu.khu === 'hd_may' || cu.khu === 'nvl_cho' ? 'nvl' : 'aux');
   if (!c.row) return loi(c.error, 400);
+  const t = b?.trung_ok || c.row.ma_quet === cu.ma_quet ? null : await trungCuon(cu.kk_id, id, c.row);
+  if (t) return t;
   const m = await moDeSua(cu.kk_id);
   if (!m.kho) return loi(m.error, 409);
   const { error } = await supabaseAdmin.from('line_kk_lines').update({ ...c.row, updated_at: new Date().toISOString() }).eq('id', id);

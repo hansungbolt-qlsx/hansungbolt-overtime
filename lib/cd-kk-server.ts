@@ -1,4 +1,4 @@
-// Kiểm kê công đoạn HD + RL (anh Hữu 29/12/2026) — /api/cd-kk/* chỉ gọi các hàm ở đây. Cùng khung với st-kk-server, khác: HD và RL gửi riêng, chỉ thị trùng vẫn lưu.
+// Kiểm kê HD và Kiểm kê RL (anh Hữu 29/12, tách thành 2 version độc lập 30/12/2026) — /api/cd-kk/* chỉ gọi các hàm ở đây. Cùng khung với st-kk-server, khác: mỗi bộ phận 1 version mở, chỉ thị trùng vẫn lưu.
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
@@ -6,16 +6,17 @@ import { kkLichSu } from '@/lib/kk-lich-su-server';
 import { ST_KK_BUCKET } from '@/lib/st-kk';
 import { boPhanKiemKe, cleanCdLine, type BoPhan, type CdKk, type CdLineIn } from '@/lib/cd-kk';
 
-const TEP = 'cd-kk.json';
-const KK_COLS = 'id, so_ver, ngay, status, gui_hd_at, gui_hd_by, gui_rl_at, gui_rl_by';
+const tep = (bp: BoPhan) => `cd-kk-${bp.toLowerCase()}.json`;
+const laBoPhan = (v: unknown): v is BoPhan => v === 'HD' || v === 'RL';
+const KK_COLS = 'id, bo_phan, so_ver, ngay, status, gui_hd_at, gui_hd_by, gui_rl_at, gui_rl_by';
 const LINE_COLS = 'id, bo_phan, khu, may, saeji, item_code, kg, vi_tri, note, created_by_name, created_at, updated_at';
 const DA_DONG = 'Version kiểm kê này đã đóng ở app chính';
 const loi = (error: string | undefined, status: number) => NextResponse.json({ error }, { status });
 const camVao = () => loi('Chỉ tổ trưởng HD, RL được kiểm kê', 403);
 const cot = (bp: BoPhan) => (bp === 'HD' ? { at: 'gui_hd_at', by: 'gui_hd_by' } : { at: 'gui_rl_at', by: 'gui_rl_by' });
 
-async function dangMo(): Promise<{ kk: CdKk | null; error?: string }> {
-  const { data, error } = await supabaseAdmin.from('cd_kk').select(KK_COLS).eq('status', 'mo').maybeSingle();
+async function dangMo(bp: BoPhan): Promise<{ kk: CdKk | null; error?: string }> {
+  const { data, error } = await supabaseAdmin.from('cd_kk').select(KK_COLS).eq('bo_phan', bp).eq('status', 'mo').maybeSingle();
   return error ? { kk: null, error: error.message } : { kk: (data as CdKk | null) ?? null };
 }
 
@@ -32,11 +33,11 @@ async function dongCua(kkId: number, bp: BoPhan | null): Promise<{ lines: unknow
   }
 }
 
-/** Sắp đổi dòng: version phải còn mở; bộ phận đó về "chưa gửi" để app chính không chốt số cũ. Bộ phận kia không ảnh hưởng. */
+/** Sắp đổi dòng: version của bộ phận phải còn mở; đưa về "chưa gửi" để app chính không chốt số cũ. */
 async function moDeSua(kkId: number, bp: BoPhan): Promise<string | null> {
   const c = cot(bp);
   const { data, error } = await supabaseAdmin.from('cd_kk').update({ [c.at]: null, [c.by]: null, updated_at: new Date().toISOString() })
-    .eq('id', kkId).eq('status', 'mo').select('id');
+    .eq('id', kkId).eq('bo_phan', bp).eq('status', 'mo').select('id');
   if (error) return error.message;
   return data && data.length ? null : DA_DONG;
 }
@@ -49,15 +50,15 @@ export async function cdGet(req: Request) {
   const id = Number(q.get('id')) || 0, xem = q.get('xem');
   const admin = session?.role === 'admin';
   const bp = boPhanKiemKe(session);
-  if (!(admin || (!id && bp))) return camVao();
-  if (xem) return kkLichSu({ kk: 'cd_kk', lines: 'cd_kk_lines', kkCols: KK_COLS, lineCols: LINE_COLS, locDong: bp ? ['bo_phan', bp] : undefined }, xem);
+  if (!(id ? admin : bp || (admin && xem))) return camVao();
+  if (xem) return kkLichSu({ kk: 'cd_kk', lines: 'cd_kk_lines', kkCols: KK_COLS, lineCols: LINE_COLS, hoac: bp ? `bo_phan.is.null,bo_phan.eq.${bp}` : undefined, locDong: bp ? ['bo_phan', bp] : undefined }, xem);
   let kk: CdKk | null;
   if (id) {
     const { data, error } = await supabaseAdmin.from('cd_kk').select(KK_COLS).eq('id', id).maybeSingle();
     if (error) return loi(error.message, 500);
     kk = data as CdKk | null;
   } else {
-    const r = await dangMo();
+    const r = await dangMo(bp!);
     if (r.error) return loi(r.error, 500);
     kk = r.kk;
   }
@@ -67,39 +68,42 @@ export async function cdGet(req: Request) {
 }
 
 // PUT — CHỈ app chính (admin)
-//   { viec: 'mo', id, so_ver, ngay, items, lots, may }   lưu danh sách chỉ thị + máy rồi mới bật
-//   { viec: 'dong', id, gui_hd_at?, gui_rl_at? }         có giờ gửi thì chỉ đóng khi đúng lần Gửi đó (không ai vừa sửa)
+//   { viec: 'mo', id, bo_phan, so_ver, ngay, items, lots, may }   lưu danh sách chỉ thị + máy rồi mới bật
+//   { viec: 'dong', id, gui_at? }                        có giờ gửi thì chỉ đóng khi đúng lần Gửi đó (không ai vừa sửa)
 //   { viec: 'mo_lai', id }                               app chính chốt lỗi → mở lại, giữ nguyên các dòng
 export async function cdPut(req: Request) {
   const session = await getSession();
   if (session?.role !== 'admin') return loi('Chỉ app chính được ghi', 403);
   const b = (await req.json().catch(() => null)) as {
-    viec?: string; id?: number; so_ver?: number; ngay?: string; gui_hd_at?: string; gui_rl_at?: string; items?: unknown[]; lots?: unknown[]; may?: unknown;
+    viec?: string; id?: number; bo_phan?: string; so_ver?: number; ngay?: string; gui_at?: string; items?: unknown[]; lots?: unknown[]; may?: unknown;
   } | null;
   const id = Number(b?.id);
   if (!b || !Number.isInteger(id) || id <= 0) return loi('Thiếu id', 400);
   const now = new Date().toISOString();
   if (b.viec === 'mo') {
-    if (!Number.isInteger(b.so_ver) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.ngay)) || !Array.isArray(b.items) || !Array.isArray(b.lots) || !b.may) {
+    if (!laBoPhan(b.bo_phan) || !Number.isInteger(b.so_ver) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.ngay)) || !Array.isArray(b.items) || !Array.isArray(b.lots) || !b.may) {
       return loi('Thiếu dữ liệu version', 400);
     }
-    const { kk, error } = await dangMo();
+    const { kk, error } = await dangMo(b.bo_phan);
     if (error) return loi(error, 500);
     if (kk && kk.id !== id) return loi(`Ver ${kk.so_ver} đang mở`, 409);
     const { data: cu, error: e0 } = await supabaseAdmin.from('cd_kk_lines').select('id').eq('kk_id', id).limit(1);
     if (e0) return loi(e0.message, 500);
     if (cu?.length) return loi(`Version id ${id} đã có dòng quét`, 409);
     const up = await supabaseAdmin.storage.from(ST_KK_BUCKET).upload(
-      TEP, Buffer.from(JSON.stringify({ kk_id: id, items: b.items, lots: b.lots, may: b.may }), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+      tep(b.bo_phan), Buffer.from(JSON.stringify({ kk_id: id, items: b.items, lots: b.lots, may: b.may }), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
     if (up.error) return loi(up.error.message, 500);
     const { error: e } = await supabaseAdmin.from('cd_kk').upsert(
-      { id, so_ver: b.so_ver, ngay: b.ngay, status: 'mo', gui_hd_at: null, gui_hd_by: null, gui_rl_at: null, gui_rl_by: null, updated_at: now }, { onConflict: 'id' });
+      { id, bo_phan: b.bo_phan, so_ver: b.so_ver, ngay: b.ngay, status: 'mo', gui_hd_at: null, gui_hd_by: null, gui_rl_at: null, gui_rl_by: null, updated_at: now }, { onConflict: 'id' });
     return e ? loi(e.message, 500) : NextResponse.json({ ok: true });
   }
   if (b.viec === 'dong' || b.viec === 'mo_lai') {
-    const theoGui = b.viec === 'dong' && !!(b.gui_hd_at || b.gui_rl_at);
+    const theoGui = b.viec === 'dong' && !!b.gui_at;
+    const { data: ver, error: e1 } = await supabaseAdmin.from('cd_kk').select('bo_phan').eq('id', id).maybeSingle();
+    if (e1) return loi(e1.message, 500);
+    if (theoGui && !laBoPhan(ver?.bo_phan)) return loi('Không có version này', 409);
     let q = supabaseAdmin.from('cd_kk').update({ status: b.viec === 'dong' ? 'dong' : 'mo', updated_at: now }).eq('id', id);
-    if (theoGui) q = q.eq('status', 'mo').eq('gui_hd_at', b.gui_hd_at ?? '').eq('gui_rl_at', b.gui_rl_at ?? '');
+    if (theoGui) q = q.eq('status', 'mo').eq(cot(ver!.bo_phan as BoPhan).at, b.gui_at!);
     const { data, error } = await q.select('id');
     if (error) return loi(error.message, 500);
     if (!data?.length && theoGui) return loi('Điện thoại vừa sửa hoặc chưa Gửi lại', 409);
@@ -122,15 +126,16 @@ export async function cdGui(req: Request) {
   const now = new Date().toISOString();
   const c = cot(bp);
   const { data, error } = await supabaseAdmin.from('cd_kk').update({ [c.at]: now, [c.by]: session!.fullName, updated_at: now })
-    .eq('id', id).eq('status', 'mo').select('id');
+    .eq('id', id).eq('bo_phan', bp).eq('status', 'mo').select('id');
   if (error) return loi(error.message, 500);
   return data?.length ? NextResponse.json({ ok: true, n: count }) : loi(DA_DONG, 409);
 }
 
 /** Danh sách chỉ thị + máy: điện thoại tải 1 lần mỗi version, quét là tra tại chỗ. */
 export async function cdDanhSach() {
-  if (!boPhanKiemKe(await getSession())) return camVao();
-  const { data, error } = await supabaseAdmin.storage.from(ST_KK_BUCKET).download(TEP);
+  const bp = boPhanKiemKe(await getSession());
+  if (!bp) return camVao();
+  const { data, error } = await supabaseAdmin.storage.from(ST_KK_BUCKET).download(tep(bp));
   if (error || !data) return loi('Chưa có danh sách chỉ thị', 404);
   return new NextResponse(await data.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
