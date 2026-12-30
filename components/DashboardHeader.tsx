@@ -4,7 +4,7 @@ import LogoutButton from './LogoutButton';
 import ChangePasswordButton from './ChangePasswordButton';
 import { toTitleCase } from '@/lib/format';
 
-type Tab = 'overview' | 'users' | 'qlsx' | 'stops' | 'gia_cong';
+type Tab = 'overview' | 'users' | 'qlsx' | 'stops' | 'gia_cong' | 'line_kk';
 
 const TABS: Array<{ key: Tab; label: string; href: string }> = [
   { key: 'overview', label: 'Tổng quan', href: '/dashboard' },
@@ -13,6 +13,8 @@ const TABS: Array<{ key: Tab; label: string; href: string }> = [
   { key: 'stops', label: 'Máy dừng hôm nay', href: '/dashboard/stop-reasons' },
   // Gia công 70/80 (anh Hữu chốt 14/10/2026): CHỈ tài khoản đăng nhập `qlsx` — xem lib/gia-cong.ts canUseGiaCong
   { key: 'gia_cong', label: '🏭 Gia công', href: '/dashboard/gia-cong' },
+  // Kiểm kê Line nguyên liệu + washer (anh Hữu 30/12/2026): cũng chỉ `qlsx`
+  { key: 'line_kk', label: 'Kiểm kê Line', href: '/dashboard/kiem-ke-line' },
 ];
 
 export default function DashboardHeader({
@@ -56,7 +58,7 @@ export default function DashboardHeader({
 
       {/* Anh Hữu 14/10/2026: app tăng ca dùng trên điện thoại — giao diện nằm gọn 100 % bề ngang, không vuốt trái/phải */}
       <nav className="grid grid-cols-3 gap-1 sm:flex sm:gap-2 border-b border-brand-surface-alt">
-        {TABS.filter((t) => t.key !== 'gia_cong' || username === 'qlsx').map((t) => {
+        {TABS.filter((t) => (t.key !== 'gia_cong' && t.key !== 'line_kk') || username === 'qlsx').map((t) => {
           const isActive = t.key === active;
           return (
             <Link

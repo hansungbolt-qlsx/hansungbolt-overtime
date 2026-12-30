@@ -8,6 +8,7 @@ import RegisterLayout from '@/components/RegisterLayout';
 import TaiBanMoi from '@/components/TaiBanMoi';
 import { toTitleCase } from '@/lib/format';
 import { ST_DEPT, ST_DEPT_LABEL } from '@/lib/departments';
+import { canKiemKeLine } from '@/lib/line-kk';
 
 export default async function RegisterPage() {
   const session = await getSession();
@@ -61,6 +62,7 @@ export default async function RegisterPage() {
           department={session.department}
           isLeader={isLeader}
           isQlsx={isQlsx}
+          kiemKeLine={canKiemKeLine(session)}
           currentUserFullName={session.fullName}
         />
       </div>

@@ -16,6 +16,7 @@ import CoProdSummaryView from './CoProdSummaryView';
 import KhoSonView from './KhoSonView';
 import StKiemKeView from './StKiemKeView';
 import CdKiemKeView from './CdKiemKeView';
+import LineKiemKeView from './LineKiemKeView';
 import StNhapView from './StNhapView';
 import StCongView from './StCongView';
 import StChoView from './StChoView';
@@ -53,7 +54,7 @@ const todayISO = () => {
   return `${y}-${m}-${day}`;
 };
 
-type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap' | 'st_cong' | 'pk_kk' | 'st_cho' | 'pk_cho' | 'co_cho' | 'co_kk' | 'cd_kk';
+type Tab = 'overtime' | 'labels' | 'summary' | 'today' | 'plan' | 'dccd' | 'co_day' | 'ab_day' | 'prod_sum' | 'kho_son' | 'stops' | 'wh_out' | 'wh_in' | 'st_kk' | 'st_nhap' | 'st_cong' | 'pk_kk' | 'st_cho' | 'pk_cho' | 'co_cho' | 'co_kk' | 'cd_kk' | 'line_kk';
 
 // Menu 2 tầng của tổ trưởng CO (anh Hữu 25/12/2026: gom thao tác theo Coating / AB…, làm cho tài khoản anh Hiếu trước):
 // hàng trên = mục, hàng dưới = thao tác của mục. Bộ phận khác + tổ viên CO vẫn menu 1 tầng như cũ.
@@ -108,11 +109,13 @@ export default function RegisterLayout({
   department,
   isLeader,
   isQlsx = false,
+  kiemKeLine = false,
   currentUserFullName,
 }: {
   department: string;
   isLeader: boolean;
   isQlsx?: boolean;
+  kiemKeLine?: boolean;
   currentUserFullName?: string | null;
 }) {
   const isHD = department === 'HD';
@@ -211,6 +214,8 @@ export default function RegisterLayout({
     tabs.push({ key: 'wh_out', label: '📤 Xuất kho', color: 'teal' });
     tabs.push({ key: 'wh_in', label: '📥 Trả kho', color: 'green' });
   }
+  // Kiểm kê Line nguyên liệu + washer (anh Hữu 30/12/2026): anh Cường
+  if (kiemKeLine) tabs.push({ key: 'line_kk', label: 'Kiểm kê Line', color: 'teal' });
 
   // Chỉ 1 tab → bỏ tab bar, render trực tiếp
   if (tabs.length === 1 && !menuGom) {
@@ -393,6 +398,8 @@ export default function RegisterLayout({
       {activeTab === 'pk_kk' && <StKiemKeView key="pk" ben="pk" guiDuoc={isLeader} />}
 
       {activeTab === 'cd_kk' && boPhanKk && <CdKiemKeView boPhan={boPhanKk} />}
+
+      {activeTab === 'line_kk' && kiemKeLine && <LineKiemKeView />}
 
       {activeTab === 'stops' && <StopReasonsView readOnly={isQlsx} department={department} />}
 
