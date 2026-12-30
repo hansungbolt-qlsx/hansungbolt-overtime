@@ -23,9 +23,9 @@ export type LineRow = {
   id: string; khu: Khu; may: string | null; item_code: string; kg: number | null; ea: number | null; tl_1ea: number | null;
   vi_tri: string | null; note: string | null; ma_quet: string | null; created_by_name: string | null; created_at: string;
 };
-/** ton = tồn Line trên ERP lúc mở ver (nvl: Kg, washer: EA) · tl = trọng lượng thành phẩm 1 EA (gam) trên ERP. */
+/** ton = tồn Line trên ERP lúc mở ver hoặc lần app chính cập nhật sau cùng (nvl: Kg, washer: EA) · tl = trọng lượng thành phẩm 1 EA (gam) trên ERP. */
 export type LineMa = { ma: string; ten: string; size: string; ton: number; tl: number | null };
-export type LineDs = { kkId: number; ma: LineMa[]; tra: Map<string, LineMa>; may: string[]; cuon: Cuon[] | null; soCuon: Map<string, Cuon[]> | null; lot: Map<string, Lot> | null };
+export type LineDs = { kkId: number; ma: LineMa[]; tra: Map<string, LineMa>; may: string[]; cuon: Cuon[] | null; soCuon: Map<string, Cuon[]> | null; lot: Map<string, Lot> | null; luc: string };
 
 /** Chỉ 2 tài khoản này (anh Hữu 30/12/2026). qlsx là admin (vào /dashboard), anh Cường vào /register. */
 export function canKiemKeLine(s: { username?: string } | null | undefined): boolean {
@@ -34,13 +34,13 @@ export function canKiemKeLine(s: { username?: string } | null | undefined): bool
 export const laKho = (v: unknown): v is Kho => v === 'nvl' || v === 'aux';
 
 /** { kk_id, items: [[mã, tên, size, tồn Line, TL 1EA]], may: [...], cuon?: [[số cuộn, lot, mã, kg, 1 = còn ở Main, ngày xuất]], lot?: [[mã vạch 10 số, mã, NCC, EA]] }
- *  cuon / lot null = ver mở từ trước khi có quét tem. */
+ *  luc = giờ đọc tồn ERP. cuon / lot null = ver mở từ trước khi có quét tem. */
 export function decodeLineDs(j: unknown): LineDs {
-  const o = (j ?? {}) as { kk_id?: number; items?: [string, string, string, number, number | null][]; may?: string[]; cuon?: [string, string | null, string, number, number, string | null][]; lot?: [string, string, string, number][] };
+  const o = (j ?? {}) as { kk_id?: number; items?: [string, string, string, number, number | null][]; may?: string[]; cuon?: [string, string | null, string, number, number, string | null][]; lot?: [string, string, string, number][]; luc?: string };
   const ma = (Array.isArray(o.items) ? o.items : []).map(([m, ten, size, ton, tl]): LineMa => ({ ma: m, ten: ten ?? '', size: size ?? '', ton: Number(ton) || 0, tl: Number(tl) > 0 ? Number(tl) : null }));
   const cuon = Array.isArray(o.cuon) ? o.cuon.map(([so, lot, m, kg, main, ngay]): Cuon => ({ so, lot, ma: m, kg: Number(kg) || 0, main: main === 1, ngay })) : null;
   const lot = Array.isArray(o.lot) ? new Map(o.lot.map(([k, m, ncc, sl]): [string, Lot] => [k, { ma: m, ncc: ncc ?? '', sl: Number(sl) || 0 }])) : null;
-  return { kkId: Number(o.kk_id) || 0, cuon, soCuon: cuon && theoSoCuon(cuon), lot, ma, tra: new Map(ma.map((x) => [x.ma, x])), may: Array.isArray(o.may) ? o.may : [] };
+  return { kkId: Number(o.kk_id) || 0, cuon, soCuon: cuon && theoSoCuon(cuon), lot, ma, tra: new Map(ma.map((x) => [x.ma, x])), may: Array.isArray(o.may) ? o.may : [], luc: o.luc ?? '' };
 }
 
 const chuan = (s: string) => s.toLowerCase().replace(/,/g, '.');

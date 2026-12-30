@@ -63,29 +63,35 @@ export async function lineGet(req: Request) {
 
 // PUT — CHỈ app chính (admin)
 //   { viec: 'mo', id, kho, so_ver, ngay, items, may, cuon | lot }   lưu danh mục + máy rồi mới bật
+//   { viec: 'ton', id, kho, items, may, cuon | lot, luc }   ver đang mở: thay danh mục bằng tồn ERP mới, không đụng dòng đã nhập hay lần Gửi
 //   { viec: 'dong', id, sent_at? }                      có giờ gửi thì chỉ đóng khi đúng lần Gửi đó (không ai vừa sửa)
 //   { viec: 'mo_lai', id }                              app chính chốt lỗi → mở lại, giữ nguyên các dòng
 //   { viec: 'ghi_chu', id, ghi_chu }                    kkGhiChu
 export async function linePut(req: Request) {
   const session = await getSession();
   if (session?.role !== 'admin') return loi('Chỉ app chính được ghi', 403);
-  const b = (await req.json().catch(() => null)) as { viec?: string; id?: number; kho?: string; so_ver?: number; ngay?: string; sent_at?: string; items?: unknown[]; may?: unknown[]; cuon?: unknown[]; lot?: unknown[]; ghi_chu?: string } | null;
+  const b = (await req.json().catch(() => null)) as { viec?: string; id?: number; kho?: string; so_ver?: number; ngay?: string; sent_at?: string; items?: unknown[]; may?: unknown[]; cuon?: unknown[]; lot?: unknown[]; luc?: string; ghi_chu?: string } | null;
   const id = Number(b?.id);
   if (!b || !Number.isInteger(id) || id <= 0) return loi('Thiếu id', 400);
   const now = new Date().toISOString();
-  if (b.viec === 'mo') {
-    if (!laKho(b.kho) || !Number.isInteger(b.so_ver) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.ngay)) || !Array.isArray(b.items) || !b.items.length || !Array.isArray(b.may)) {
+  if (b.viec === 'mo' || b.viec === 'ton') {
+    const ton = b.viec === 'ton';
+    if (!laKho(b.kho) || (!ton && (!Number.isInteger(b.so_ver) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.ngay)))) || !Array.isArray(b.items) || !b.items.length || !Array.isArray(b.may)) {
       return loi('Thiếu dữ liệu ver', 400);
     }
     const { kk, error } = await dangMo(b.kho);
     if (error) return loi(error, 500);
+    if (ton && kk?.id !== id) return loi(DA_DONG, 409);
     if (kk && kk.id !== id) return loi(`Ver ${kk.so_ver} đang mở`, 409);
-    const { data: cu, error: e0 } = await supabaseAdmin.from('line_kk_lines').select('id').eq('kk_id', id).limit(1);
-    if (e0) return loi(e0.message, 500);
-    if (cu?.length) return loi(`Ver id ${id} đã có dòng nhập`, 409);
+    if (!ton) {
+      const { data: cu, error: e0 } = await supabaseAdmin.from('line_kk_lines').select('id').eq('kk_id', id).limit(1);
+      if (e0) return loi(e0.message, 500);
+      if (cu?.length) return loi(`Ver id ${id} đã có dòng nhập`, 409);
+    }
     const up = await supabaseAdmin.storage.from(ST_KK_BUCKET).upload(
-      tep(b.kho), Buffer.from(JSON.stringify({ kk_id: id, items: b.items, may: b.may, cuon: b.cuon, lot: b.lot }), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+      tep(b.kho), Buffer.from(JSON.stringify({ kk_id: id, items: b.items, may: b.may, cuon: b.cuon, lot: b.lot, luc: b.luc }), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
     if (up.error) return loi(up.error.message, 500);
+    if (ton) return NextResponse.json({ ok: true });
     const { error: e } = await supabaseAdmin.from('line_kk').upsert(
       { id, kho: b.kho, so_ver: b.so_ver, ngay: b.ngay, status: 'mo', sent_at: null, sent_by_name: null, updated_at: now }, { onConflict: 'id' });
     return e ? loi(e.message, 500) : NextResponse.json({ ok: true });

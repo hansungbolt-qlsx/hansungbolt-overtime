@@ -59,6 +59,7 @@ function MotKho({ kho }: { kho: Kho }) {
   const [lines, setLines] = useState<LineRow[]>([]);
   const [ds, setDs] = useState<LineDs | null>(null);
   const [dsCu, setDsCu] = useState<LineDs | null>(null);                  // tên mã để xem ver cũ khi không có ver nào mở
+  const [lanDs, setLanDs] = useState(0);                                 // bấm Tải lại: lấy lại cả danh mục, app chính có thể vừa cập nhật tồn ERP
   const [khu, setKhu] = useState<Khu | null>(null);                     // null = màn chọn khu
   const [cho, setCho] = useState<string | null>(null);                    // null = đang ở danh sách; '' = khu không theo máy
   const [khong, setKhong] = useState<string[]>([]);                       // máy đã đánh dấu không có gì, nhớ trên điện thoại này
@@ -99,7 +100,8 @@ function MotKho({ kho }: { kho: Kho }) {
     } catch { setErr('Chưa tải được danh mục mã'); }
   }, [kho, kkId]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { if (kkId) void taiDs(); }, [kkId, taiDs]);
+  useEffect(() => { if (kkId) void taiDs(); }, [kkId, taiDs, lanDs]);
+  const taiLai = async () => { setErr(''); if (await load()) setLanDs((x) => x + 1); };
 
   const khoaKhong = `line-kk-khong-${kkId}`;
   useEffect(() => {
@@ -298,6 +300,7 @@ function MotKho({ kho }: { kho: Kho }) {
         <div className={`text-xs border rounded-md px-3 py-2 ${kk.sent_at ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
           {kk.sent_at ? `✅ ${kk.sent_by_name ?? ''} đã gửi app chính lúc ${gio(kk.sent_at)}. Nhập thêm hoặc sửa thì phải gửi lại.` : '📝 Đang nhập, chưa gửi app chính'}
         </div>
+        {ds?.luc && <div className="text-xs font-semibold text-brand-navy-soft">Tồn Line ERP lúc {ds.luc}</div>}
         {khuCua(kho).map((k) => (
           <button key={k} type="button" disabled={!ds} onClick={() => doiKhu(k)}
             className="w-full min-h-[56px] px-3 rounded-lg border border-brand-navy bg-brand-navy text-white text-left text-base font-bold flex items-center justify-between gap-2 disabled:opacity-50">
@@ -417,7 +420,7 @@ function MotKho({ kho }: { kho: Kho }) {
         {kk.sent_at ? '✅ Đã gửi app chính' : `📤 Gửi kiểm kê Line ${KHO[kho].ten}`}
       </button>
       {ds && <>
-        <div className="flex items-center justify-between gap-2 pt-1"><div className="text-base font-bold text-brand-navy">Danh sách đã nhập</div><button type="button" disabled={busy} onClick={() => { setErr(''); void load(); }} className={nutLui}>Tải lại</button></div>
+        <div className="flex items-center justify-between gap-2 pt-1"><div className="text-base font-bold text-brand-navy">Danh sách đã nhập</div><button type="button" disabled={busy} onClick={() => void taiLai()} className={nutLui}>Tải lại</button></div>
         {khuCua(kho).map(bang)}
       </>}
       {lichSu}
