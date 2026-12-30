@@ -3,7 +3,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { kkLichSu } from '@/lib/kk-lich-su-server';
+import { kkGhiChu, kkLichSu } from '@/lib/kk-lich-su-server';
 import { ST_KK_BUCKET, canKiemKeCo, canKiemKeSt, cleanStLine, type StKk, type StLineIn } from '@/lib/st-kk';
 
 /** vao = ai được quét. Bấm Gửi: người được quét mà là tổ trưởng. */
@@ -12,7 +12,7 @@ export const KK_SORTING: BoKk = { kk: 'st_kk', lines: 'st_kk_lines', tep: 'st-kk
 export const KK_PACKING: BoKk = { kk: 'pk_kk', lines: 'pk_kk_lines', tep: 'pk-kk.json', vao: canKiemKeSt };
 export const KK_COATING: BoKk = { kk: 'co_kk', lines: 'co_kk_lines', tep: 'co-kk.json', vao: canKiemKeCo };
 
-const KK_COLS = 'id, so_ver, ngay, status, sent_at, sent_by_name';
+const KK_COLS = 'id, so_ver, ngay, status, ghi_chu, sent_at, sent_by_name';
 const LINE_COLS = 'id, lot_no, item_code, kg, thung, khu_vuc, note, created_by_name, created_at, updated_at';
 const DA_DONG = 'Version kiểm kê này đã đóng ở app chính';
 const loi = (error: string | undefined, status: number) => NextResponse.json({ error }, { status });
@@ -74,11 +74,12 @@ export async function kkGet(b: BoKk, req: Request) {
 //   { viec: 'mo', id, so_ver, ngay, items, lots }  mở version: lưu danh sách LOT rồi mới bật
 //   { viec: 'dong', id, sent_at? }                 đóng; có sent_at thì chỉ đóng khi đúng lần Gửi đó (không ai vừa sửa)
 //   { viec: 'mo_lai', id }                         app chính chốt lỗi → mở lại, giữ nguyên các dòng
+//   { viec: 'ghi_chu', id, ghi_chu }               kkGhiChu
 export async function kkPut(bo: BoKk, req: Request) {
   const session = await getSession();
   if (session?.role !== 'admin') return loi('Chỉ app chính được ghi', 403);
   const b = (await req.json().catch(() => null)) as {
-    viec?: string; id?: number; so_ver?: number; ngay?: string; sent_at?: string; items?: unknown[]; lots?: unknown[];
+    viec?: string; id?: number; so_ver?: number; ngay?: string; sent_at?: string; items?: unknown[]; lots?: unknown[]; ghi_chu?: string;
   } | null;
   const id = Number(b?.id);
   if (!b || !Number.isInteger(id) || id <= 0) return loi('Thiếu id', 400);
@@ -100,6 +101,7 @@ export async function kkPut(bo: BoKk, req: Request) {
     if (e) return loi(e.message, 500);
     return NextResponse.json({ ok: true });
   }
+  if (b.viec === 'ghi_chu') return kkGhiChu(bo.kk, id, b.ghi_chu);
   if (b.viec === 'dong' || b.viec === 'mo_lai') {
     let q = supabaseAdmin.from(bo.kk).update({ status: b.viec === 'dong' ? 'dong' : 'mo', updated_at: now }).eq('id', id);
     if (b.viec === 'dong' && b.sent_at) q = q.eq('status', 'mo').eq('sent_at', b.sent_at);

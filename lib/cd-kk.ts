@@ -46,6 +46,23 @@ export function decodeCdDs(j: unknown): CdDs {
   return { kkId: Number(o.kk_id) || 0, ct, ma: new Map(items.map((x) => [x.ma.toUpperCase(), x])), may: { HD: o.may?.HD ?? [], RL: o.may?.RL ?? [], CT: o.may?.CT ?? [] } };
 }
 
+/** KHSX mới nhất trên app chính: máy HD → các mã hàng xếp cho máy đó; duBi = mã chưa xếp máy. */
+export type CdKhsx = { ver: number; luc: string; may: Record<string, string[]>; duBi: string[] };
+/** { kk_id, khsx: { ver, luc, may, du_bi } } → null khi không phải của version này hoặc không có KHSX. */
+export function decodeKhsx(j: unknown, kkId: number): CdKhsx | null {
+  const o = (j ?? {}) as { kk_id?: number; khsx?: { ver?: number; luc?: string; may?: Record<string, string[]>; du_bi?: string[] } | null };
+  const k = o.khsx;
+  if (Number(o.kk_id) !== kkId || !k?.may || !Object.keys(k.may).length) return null;
+  return { ver: Number(k.ver) || 0, luc: String(k.luc ?? ''), may: k.may, duBi: k.du_bi ?? [] };
+}
+/** Mã quét ở máy này không có trong KHSX của máy → câu báo cho tổ trưởng (anh Hữu 30/12/2026: chỉ cảnh báo, vẫn lưu được). Có trong KHSX → null. */
+export function ngoaiKhsx(k: CdKhsx, may: string, ma: string): { cuaMay: string[]; noi: string } | null {
+  const m = ma.trim().toUpperCase(), cuaMay = k.may[may] ?? [];
+  if (cuaMay.includes(m)) return null;
+  const o = Object.keys(k.may).filter((x) => k.may[x].includes(m));
+  return { cuaMay, noi: o.length ? `KHSX đang xếp mã này ở ${o.join(', ')}` : k.duBi.includes(m) ? 'KHSX có mã này nhưng chưa xếp máy' : 'KHSX không có mã này' };
+}
+
 /** Mã vạch / chữ gõ → số chỉ thị 9 số, không phải thì ''. Nhận '*202612100*', '202612100', '2612-100', '2612100'. Tem LOT (10 số), tem cuộn NVL (có chữ) → ''. */
 export function docChiThi(text: string): string {
   const t = (text ?? '').trim().replace(/^\*+|\*+$/g, '').replace(/\s+/g, '');

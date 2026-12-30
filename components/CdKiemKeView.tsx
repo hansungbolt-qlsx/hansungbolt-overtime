@@ -10,7 +10,7 @@ import BarcodeScanButton from './BarcodeScanButton';
 import KkLichSu from './KkLichSu';
 import { OSo } from './StChung';
 import { datDangNhapDo, kiemPhien } from '@/lib/dang-nhap-do';
-import { KG_HOI_LAI, KHU, KHU_FORM, chiThiHien, decodeCdDs, docChiThi, khuCua, type BoPhan, type CdDs, type CdKk, type CdLine, type Khu } from '@/lib/cd-kk';
+import { KG_HOI_LAI, KHU, KHU_FORM, chiThiHien, decodeCdDs, decodeKhsx, docChiThi, khuCua, ngoaiKhsx, type BoPhan, type CdDs, type CdKhsx, type CdKk, type CdLine, type Khu } from '@/lib/cd-kk';
 
 const API = '/api/cd-kk';
 const NGOAI = '';                                   // chỗ "ngoài máy"
@@ -20,6 +20,8 @@ const trong = (): Nhap => ({ editId: null, text: '', item: '', kg: '', viTri: ''
 const kgHien = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
 /** Giờ quét theo giờ Việt Nam. */
 const gio = (s: string) => new Date(s).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
+/** KHSX tải lại khi chọn máy, cách lần trước ít nhất chừng này: đủ mới mà không gọi máy chủ liên tục. */
+const KHSX_CU = 10 * 60_000;
 const tongKg = (ds: CdLine[]) => ds.reduce((s, l) => s + l.kg, 0);
 
 const inp = 'w-full h-12 px-3 border border-gray-300 rounded-md text-base text-brand-navy bg-white focus:outline-none focus:ring-2 focus:ring-brand-teal';
@@ -80,6 +82,22 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (kkId) void taiDs(); }, [kkId, taiDs]);
 
+  // KHSX của từng máy HD: chỉ khu "Trên máy HD" dùng, để cảnh báo mã không thuộc máy. Không tải được thì vẫn quét bình thường.
+  const [khsxVe, setKhsxVe] = useState<{ id: number; k: CdKhsx | null } | null>(null);      // null = chưa tải được · k null = app chính không có KHSX cho ver này
+  const khsxLuc = useRef({ id: 0, luc: 0 });
+  const khsx = khsxVe && khsxVe.id === kkId ? khsxVe.k : undefined;
+  useEffect(() => {
+    if (!kkId || khu !== 'hd_may' || (khsxLuc.current.id === kkId && Date.now() - khsxLuc.current.luc < KHSX_CU)) return;
+    khsxLuc.current = { id: kkId, luc: Date.now() };
+    void (async () => {
+      try {
+        const r = await fetch(`${API}/catalog?khsx=1`, { cache: 'no-store' });
+        if (!r.ok && r.status !== 404) throw new Error();
+        setKhsxVe({ id: kkId, k: r.ok ? decodeKhsx(await r.json(), kkId) : null });
+      } catch { khsxLuc.current = { id: 0, luc: 0 }; }          // chọn máy tiếp theo thì thử lại
+    })();
+  }, [kkId, khu, may]);
+
   const khoaKhong = `cd-kk-khong-${kkId}`;
   useEffect(() => {
     if (!kkId) return;
@@ -97,6 +115,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
   const maHang = (biet ? biet.ma : n.item).trim().toUpperCase();
   const tt = biet ?? ds?.ma.get(maHang);
   const longDen = !!tt?.longDen;
+  const ngoaiKh = khu === 'hd_may' && cho && khsx && saeji && maHang && !longDen ? ngoaiKhsx(khsx, cho, maHang) : null;
   const coHang = !!saeji;                           // thùng nào cũng phải có phiếu; mất phiếu thì bổ sung phiếu (anh Hữu 29/12/2026)
   const dangDo = !!n.editId || n.kg !== '' || n.note !== '';
   const dangMo = !!kk && khu !== null;              // đang ở trong 1 khu: không tự tải lại trang, khoá trang nền
@@ -147,10 +166,16 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
     if (!maHang) return setErr('Chưa nhập mã hàng');
     if (longDen) return setErr('Long đền đã kiểm ở kho phụ liệu, không lưu ở đây');
     if (n.kg.trim() === '' || !Number.isFinite(kg) || kg <= 0) return setErr('Nhập trọng lượng lớn hơn 0');
+    const cuSua = n.editId ? lines.find((l) => l.id === n.editId) : undefined;
     if (kg > KG_HOI_LAI && !confirm(`${kgHien(kg)} Kg cho 1 thùng, trên ${KG_HOI_LAI} Kg. Đúng số này?`)) return;
     if (khu === 'ct' && tt?.coCT === false && !n.editId && !confirm(`Mã ${maHang} không qua CT, thùng này để Minh đếm. Vẫn lưu ở khu CT?`)) return;
+    // mã không nằm trong KHSX của máy (anh Hữu 30/12/2026): báo tổ trưởng, vẫn cho lưu vì KHSX có khi cập nhật sau thực tế. Sửa mà không đổi chỉ thị, mã thì không hỏi lại
+    if (ngoaiKh && khsx && !(cuSua && cuSua.saeji === saeji && cuSua.item_code.toUpperCase() === maHang)
+      && !confirm(`⚠ MÃ KHÔNG CÓ TRONG KHSX CỦA ${cho}\n\nMã quét: ${maHang}\nKHSX của ${cho}: ${ngoaiKh.cuaMay.join(', ') || 'không xếp mã nào'}\n${ngoaiKh.noi}.\n(KHSX lúc ${khsx.luc})\n\nOK = hàng đúng ở ${cho}, KHSX chưa cập nhật, vẫn lưu.\nHuỷ = kiểm lại máy hoặc phiếu.`)) {
+      setMsg(''); return setErr(`Chưa lưu. Kiểm lại máy ${cho} và phiếu, đúng rồi thì bấm Lưu`);
+    }
     // nghi quét trùng = cùng chỗ + cùng chỉ thị + cùng kg (anh Hữu 29/12/2026): hỏi, không chặn. Bấm Lưu lại do mạng yếu (cùng uid) và sửa mà không đổi kg, chỉ thị thì không hỏi
-    const cu = n.editId ? lines.find((l) => l.id === n.editId) : undefined;
+    const cu = cuSua;
     const kgLuu = Math.round(kg * 1000) / 1000;
     const trung = cu && cu.kg === kgLuu && cu.saeji === saeji ? undefined : cungCho.find((l) => l.id !== n.editId && l.id !== n.uid && l.saeji === saeji && l.kg === kgLuu);
     if (trung && !confirm(`⚠ CÓ THỂ QUÉT TRÙNG\n\n${cho || 'Ngoài máy'} đã có thùng ${kgHien(kg)} Kg của chỉ thị ${chiThiHien(saeji)}, quét lúc ${gio(trung.created_at)}.\n\nOK = đây là thùng khác, lưu thêm.\nHuỷ = quét trùng, không lưu.`)) {
@@ -310,11 +335,11 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
           </div>
           </>}>
           <div className={`${the} p-3 space-y-2`}>
-            <div className={`min-h-[60px] rounded-md border px-3 py-2 ${longDen ? 'border-red-500 bg-red-50 text-red-700' : biet ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : saeji ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-slate-50 border-gray-200 text-brand-navy-soft'}`}>
+            <div className={`min-h-[60px] rounded-md border px-3 py-2 ${longDen || ngoaiKh ? 'border-red-500 bg-red-50 text-red-700' : biet ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : saeji ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-slate-50 border-gray-200 text-brand-navy-soft'}`}>
               {longDen ? <div role="alert" className="text-sm font-bold">⛔ {maHang} là long đền, đã kiểm ở kho phụ liệu. Không quét ở đây.</div>
-                : biet ? <><div className="text-lg font-bold leading-tight">{biet.ma}</div><div className="text-xs truncate">{cungChiThi ? `Chỉ thị này đã có ${cungChiThi} thùng · ` : ''}{biet.ten}</div></>
+                : biet ? <><div className="text-lg font-bold leading-tight">{biet.ma}</div>{ngoaiKh ? <div role="alert" className="text-xs font-bold">⚠ Không có trong KHSX của {cho}. {ngoaiKh.noi}</div> : <div className="text-xs truncate">{cungChiThi ? `Chỉ thị này đã có ${cungChiThi} thùng · ` : ''}{biet.ten}</div>}</>
                 : saeji ? <div className="text-sm">⚠ App không có chỉ thị {chiThiHien(saeji)}. Kiểm lại số; đúng rồi thì nhập mã hàng trên phiếu.</div>
-                : <div className="text-sm">{n.editId ? '✏️ Đang sửa thùng đã lưu' : `Quét mã vạch trên phiếu di chuyển. ${khu === 'hd_may' ? '' : K.nhac}`}</div>}
+                : <div className="text-sm">{n.editId ? '✏️ Đang sửa thùng đã lưu' : `Quét mã vạch trên phiếu di chuyển. ${khu !== 'hd_may' ? K.nhac : khsx ? `So với KHSX lúc ${khsx.luc}.` : khsx === null ? 'Không có KHSX để so.' : 'Chưa tải được KHSX để so.'}`}</div>}
             </div>
             {saeji && !biet && <input value={n.item} onChange={(e) => setN({ ...n, item: e.target.value })} placeholder="Mã hàng trên phiếu" aria-label="Mã hàng" autoCapitalize="characters" className={inp} />}
 

@@ -2,13 +2,15 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { kkLichSu } from '@/lib/kk-lich-su-server';
+import { kkGhiChu, kkLichSu } from '@/lib/kk-lich-su-server';
 import { ST_KK_BUCKET } from '@/lib/st-kk';
 import { boPhanKiemKe, cleanCdLine, type BoPhan, type CdKk, type CdLineIn } from '@/lib/cd-kk';
 
 const tep = (bp: BoPhan) => `cd-kk-${bp.toLowerCase()}.json`;
+/** Riêng 1 tệp nhỏ: KHSX đổi giữa chừng thì thay tệp này, điện thoại khỏi tải lại cả danh sách chỉ thị. */
+const TEP_KHSX = 'cd-kk-khsx.json';
 const laBoPhan = (v: unknown): v is BoPhan => v === 'HD' || v === 'RL';
-const KK_COLS = 'id, bo_phan, so_ver, ngay, status, gui_hd_at, gui_hd_by, gui_rl_at, gui_rl_by';
+const KK_COLS = 'id, bo_phan, so_ver, ngay, status, ghi_chu, gui_hd_at, gui_hd_by, gui_rl_at, gui_rl_by';
 const LINE_COLS = 'id, bo_phan, khu, may, saeji, item_code, kg, vi_tri, note, created_by_name, created_at, updated_at';
 const DA_DONG = 'Version kiểm kê này đã đóng ở app chính';
 const loi = (error: string | undefined, status: number) => NextResponse.json({ error }, { status });
@@ -32,6 +34,9 @@ async function dongCua(kkId: number, bp: BoPhan | null): Promise<{ lines: unknow
     if (!data || data.length < 1000) return { lines: out };
   }
 }
+
+const luuTep = (ten: string, o: unknown) => supabaseAdmin.storage.from(ST_KK_BUCKET)
+  .upload(ten, Buffer.from(JSON.stringify(o), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
 
 /** Sắp đổi dòng: version của bộ phận phải còn mở; đưa về "chưa gửi" để app chính không chốt số cũ. */
 async function moDeSua(kkId: number, bp: BoPhan): Promise<string | null> {
@@ -71,11 +76,13 @@ export async function cdGet(req: Request) {
 //   { viec: 'mo', id, bo_phan, so_ver, ngay, items, lots, may }   lưu danh sách chỉ thị + máy rồi mới bật
 //   { viec: 'dong', id, gui_at? }                        có giờ gửi thì chỉ đóng khi đúng lần Gửi đó (không ai vừa sửa)
 //   { viec: 'mo_lai', id }                               app chính chốt lỗi → mở lại, giữ nguyên các dòng
+//   { viec: 'ghi_chu', id, ghi_chu }                     kkGhiChu
+//   { viec: 'khsx', id, khsx }                           KHSX trên app chính vừa đổi trong lúc kiểm kê HD đang mở
 export async function cdPut(req: Request) {
   const session = await getSession();
   if (session?.role !== 'admin') return loi('Chỉ app chính được ghi', 403);
   const b = (await req.json().catch(() => null)) as {
-    viec?: string; id?: number; bo_phan?: string; so_ver?: number; ngay?: string; gui_at?: string; items?: unknown[]; lots?: unknown[]; may?: unknown;
+    viec?: string; id?: number; bo_phan?: string; so_ver?: number; ngay?: string; gui_at?: string; items?: unknown[]; lots?: unknown[]; may?: unknown; ghi_chu?: string; khsx?: unknown;
   } | null;
   const id = Number(b?.id);
   if (!b || !Number.isInteger(id) || id <= 0) return loi('Thiếu id', 400);
@@ -90,13 +97,21 @@ export async function cdPut(req: Request) {
     const { data: cu, error: e0 } = await supabaseAdmin.from('cd_kk_lines').select('id').eq('kk_id', id).limit(1);
     if (e0) return loi(e0.message, 500);
     if (cu?.length) return loi(`Version id ${id} đã có dòng quét`, 409);
-    const up = await supabaseAdmin.storage.from(ST_KK_BUCKET).upload(
-      tep(b.bo_phan), Buffer.from(JSON.stringify({ kk_id: id, items: b.items, lots: b.lots, may: b.may }), 'utf8'), { contentType: 'application/json', upsert: true, cacheControl: '0' });
+    const up = await luuTep(tep(b.bo_phan), { kk_id: id, items: b.items, lots: b.lots, may: b.may });
     if (up.error) return loi(up.error.message, 500);
+    if (b.bo_phan === 'HD') await luuTep(TEP_KHSX, { kk_id: id, khsx: b.khsx ?? null });      // lỗi thì tệp cũ mang id ver khác, điện thoại không dùng
     const { error: e } = await supabaseAdmin.from('cd_kk').upsert(
       { id, bo_phan: b.bo_phan, so_ver: b.so_ver, ngay: b.ngay, status: 'mo', gui_hd_at: null, gui_hd_by: null, gui_rl_at: null, gui_rl_by: null, updated_at: now }, { onConflict: 'id' });
     return e ? loi(e.message, 500) : NextResponse.json({ ok: true });
   }
+  if (b.viec === 'khsx') {
+    const { data, error } = await supabaseAdmin.from('cd_kk').select('id').eq('id', id).eq('bo_phan', 'HD').eq('status', 'mo');
+    if (error) return loi(error.message, 500);
+    if (!data?.length) return NextResponse.json({ ok: true, n: 0 });
+    const up = await luuTep(TEP_KHSX, { kk_id: id, khsx: b.khsx ?? null });
+    return up.error ? loi(up.error.message, 500) : NextResponse.json({ ok: true, n: 1 });
+  }
+  if (b.viec === 'ghi_chu') return kkGhiChu('cd_kk', id, b.ghi_chu);
   if (b.viec === 'dong' || b.viec === 'mo_lai') {
     const theoGui = b.viec === 'dong' && !!b.gui_at;
     const { data: ver, error: e1 } = await supabaseAdmin.from('cd_kk').select('bo_phan').eq('id', id).maybeSingle();
@@ -131,11 +146,11 @@ export async function cdGui(req: Request) {
   return data?.length ? NextResponse.json({ ok: true, n: count }) : loi(DA_DONG, 409);
 }
 
-/** Danh sách chỉ thị + máy: điện thoại tải 1 lần mỗi version, quét là tra tại chỗ. */
-export async function cdDanhSach() {
+/** Danh sách chỉ thị + máy: điện thoại tải 1 lần mỗi version, quét là tra tại chỗ. ?khsx=1: mã hàng KHSX xếp cho từng máy HD. */
+export async function cdDanhSach(req: Request) {
   const bp = boPhanKiemKe(await getSession());
   if (!bp) return camVao();
-  const { data, error } = await supabaseAdmin.storage.from(ST_KK_BUCKET).download(tep(bp));
+  const { data, error } = await supabaseAdmin.storage.from(ST_KK_BUCKET).download(new URL(req.url).searchParams.get('khsx') && bp === 'HD' ? TEP_KHSX : tep(bp));
   if (error || !data) return loi('Chưa có danh sách chỉ thị', 404);
   return new NextResponse(await data.text(), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }

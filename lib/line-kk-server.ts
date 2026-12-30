@@ -2,12 +2,12 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
-import { kkLichSu } from '@/lib/kk-lich-su-server';
+import { kkGhiChu, kkLichSu } from '@/lib/kk-lich-su-server';
 import { ST_KK_BUCKET } from '@/lib/st-kk';
 import { KHU, canKiemKeLine, cleanLine, laKho, type Kho, type Khu, type LineIn, type LineKk } from '@/lib/line-kk';
 
 const tep = (kho: Kho) => `line-kk-${kho}.json`;
-const KK_COLS = 'id, kho, so_ver, ngay, status, sent_at, sent_by_name';
+const KK_COLS = 'id, kho, so_ver, ngay, status, ghi_chu, sent_at, sent_by_name';
 const LINE_COLS = 'id, khu, may, item_code, kg, ea, tl_1ea, vi_tri, note, ma_quet, created_by_name, created_at, updated_at';
 const DA_DONG = 'Ver kiểm kê này đã đóng ở app chính';
 const loi = (error: string | undefined, status: number) => NextResponse.json({ error }, { status });
@@ -65,10 +65,11 @@ export async function lineGet(req: Request) {
 //   { viec: 'mo', id, kho, so_ver, ngay, items, may, cuon | lot }   lưu danh mục + máy rồi mới bật
 //   { viec: 'dong', id, sent_at? }                      có giờ gửi thì chỉ đóng khi đúng lần Gửi đó (không ai vừa sửa)
 //   { viec: 'mo_lai', id }                              app chính chốt lỗi → mở lại, giữ nguyên các dòng
+//   { viec: 'ghi_chu', id, ghi_chu }                    kkGhiChu
 export async function linePut(req: Request) {
   const session = await getSession();
   if (session?.role !== 'admin') return loi('Chỉ app chính được ghi', 403);
-  const b = (await req.json().catch(() => null)) as { viec?: string; id?: number; kho?: string; so_ver?: number; ngay?: string; sent_at?: string; items?: unknown[]; may?: unknown[]; cuon?: unknown[]; lot?: unknown[] } | null;
+  const b = (await req.json().catch(() => null)) as { viec?: string; id?: number; kho?: string; so_ver?: number; ngay?: string; sent_at?: string; items?: unknown[]; may?: unknown[]; cuon?: unknown[]; lot?: unknown[]; ghi_chu?: string } | null;
   const id = Number(b?.id);
   if (!b || !Number.isInteger(id) || id <= 0) return loi('Thiếu id', 400);
   const now = new Date().toISOString();
@@ -89,6 +90,7 @@ export async function linePut(req: Request) {
       { id, kho: b.kho, so_ver: b.so_ver, ngay: b.ngay, status: 'mo', sent_at: null, sent_by_name: null, updated_at: now }, { onConflict: 'id' });
     return e ? loi(e.message, 500) : NextResponse.json({ ok: true });
   }
+  if (b.viec === 'ghi_chu') return kkGhiChu('line_kk', id, b.ghi_chu);
   if (b.viec === 'dong' || b.viec === 'mo_lai') {
     const theoGui = b.viec === 'dong' && !!b.sent_at;
     let q = supabaseAdmin.from('line_kk').update({ status: b.viec === 'dong' ? 'dong' : 'mo', updated_at: now }).eq('id', id);

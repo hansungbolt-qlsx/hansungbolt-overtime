@@ -8,7 +8,7 @@ import { kiemPhien } from '@/lib/dang-nhap-do';
 
 export type DongXem = { id: string; ten: string; luong: string; phu: string };
 export type NhomXem = { ten: string; tong: string; dong: DongXem[] };
-type Ver = { id: number; so_ver: number; ngay: string; updated_at: string; n: number };
+type Ver = { id: number; so_ver: number; ngay: string; updated_at: string; n: number; ghi_chu?: string | null };
 type Props<V, L> = {
   api: string; vat: string; tieuDe: string;
   /** Ver này ai gửi, lúc nào (HD-RL: phần của bộ phận đang xem). */
@@ -24,6 +24,14 @@ const luc = (s: string) => {
 };
 const ngay = (s: string) => s.split('-').reverse().join('/');
 const nutLui = 'min-h-[44px] px-3 shrink-0 rounded-lg border border-brand-navy/30 bg-white text-sm font-bold text-brand-navy whitespace-nowrap';
+
+/** Ghi chú admin ghi ở app chính: chính thức = xanh, test = vàng. */
+function GhiChu({ v }: { v?: string | null }) {
+  if (!v) return null;
+  const t = v.toLowerCase();
+  const mau = /test|thử|diễn tập/.test(t) ? 'bg-yellow-100 border-yellow-400 text-yellow-900' : t.includes('chính thức') ? 'bg-emerald-100 border-emerald-400 text-emerald-900' : 'bg-slate-100 border-slate-300 text-brand-navy';
+  return <span className={`inline-block max-w-full rounded border px-2 py-0.5 text-xs font-bold break-words ${mau}`}>{v}</span>;
+}
 
 export default function KkLichSu<V, L>({ api, vat, tieuDe, gui, nhom, tong, khiMo }: Props<V, L>) {
   const [mo, setMo] = useState(false);
@@ -74,6 +82,7 @@ export default function KkLichSu<V, L>({ api, vat, tieuDe, gui, nhom, tong, khiM
               <button type="button" onClick={() => { setErr(''); if (ver) { setVer(null); if (!vers) void taiDs(); } else setMo(false); }} className={nutLui}>‹ {ver ? 'Các ver' : 'Đóng'}</button>
               <div className="min-w-0 flex-1 text-right">
                 <div className="text-base font-bold text-brand-navy leading-tight">{ver ? `Ver ${ver.so_ver} · ${ngay(ver.ngay)}` : 'Các ver trước'}</div>
+                {ver && <GhiChu v={ver.ghi_chu} />}
                 <div className="text-xs font-semibold text-brand-navy-soft">{ver ? (lines ? `${lines.length} ${vat} · ${tong(lines)}` : '…') : tieuDe}</div>
               </div>
             </div>
@@ -89,7 +98,7 @@ export default function KkLichSu<V, L>({ api, vat, tieuDe, gui, nhom, tong, khiM
             : !ver ? <>
               {vers!.map((v) => (
                 <button key={v.id} type="button" onClick={() => void xemVer(v)} className="w-full min-h-[60px] px-3 py-2 rounded-xl border border-brand-surface-alt bg-white shadow-sm text-left flex items-center justify-between gap-2">
-                  <span className="min-w-0"><span className="block text-base font-bold text-brand-navy">Ver {v.so_ver} · {ngay(v.ngay)}</span><span className="block text-xs text-brand-navy-soft">🔒 Đóng lúc {luc(v.updated_at)}{gui(v).at ? '' : ' · chưa bấm Gửi'}</span></span>
+                  <span className="min-w-0"><span className="block text-base font-bold text-brand-navy">Ver {v.so_ver} · {ngay(v.ngay)}</span><GhiChu v={v.ghi_chu} /><span className="block text-xs text-brand-navy-soft">🔒 Đóng lúc {luc(v.updated_at)}{gui(v).at ? '' : ' · chưa bấm Gửi'}</span></span>
                   <span className="shrink-0 text-sm font-bold text-brand-navy">{v.n} {vat} ›</span>
                 </button>
               ))}

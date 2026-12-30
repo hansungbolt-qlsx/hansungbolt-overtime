@@ -7,6 +7,12 @@ import { supabaseAdmin } from '@/lib/supabase';
 type Bo = { kk: string; lines: string; kkCols: string; lineCols: string; loc?: [string, string]; hoac?: string; locDong?: [string, string] };
 const loi = (error: string, status: number) => NextResponse.json({ error }, { status });
 
+/** PUT { viec: 'ghi_chu', id, ghi_chu } — app chính ghi chú ver (chính thức / test), ver đã đóng cũng ghi được. KHÔNG đổi updated_at: màn xem lại lấy đó làm giờ đóng ver. */
+export async function kkGhiChu(bang: string, id: number, v: unknown) {
+  const { data, error } = await supabaseAdmin.from(bang).update({ ghi_chu: String(v ?? '').trim().slice(0, 200) || null }).eq('id', id).select('id');
+  return error ? loi(error.message, 500) : NextResponse.json({ ok: true, n: data?.length ?? 0 });
+}
+
 // GET ?xem=ds → mọi ver đã đóng, mới nhất trước, kèm số dòng · GET ?xem=N → ver N + các dòng
 export async function kkLichSu(b: Bo, xem: string) {
   if (xem === 'ds') {
