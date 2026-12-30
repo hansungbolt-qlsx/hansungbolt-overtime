@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
+import { kkLichSu } from '@/lib/kk-lich-su-server';
 import { ST_KK_BUCKET } from '@/lib/st-kk';
 import { boPhanKiemKe, cleanCdLine, type BoPhan, type CdKk, type CdLineIn } from '@/lib/cd-kk';
 
@@ -41,12 +42,15 @@ async function moDeSua(kkId: number, bp: BoPhan): Promise<string | null> {
 }
 
 // GET — tổ trưởng: version đang mở + các thùng của bộ phận mình · GET ?id=N — app chính (admin): version N + mọi dòng
+// GET ?xem=ds|N — xem lại version đã đóng, chỉ phần của bộ phận mình (kk-lich-su-server)
 export async function cdGet(req: Request) {
   const session = await getSession();
-  const id = Number(new URL(req.url).searchParams.get('id')) || 0;
+  const q = new URL(req.url).searchParams;
+  const id = Number(q.get('id')) || 0, xem = q.get('xem');
   const admin = session?.role === 'admin';
   const bp = boPhanKiemKe(session);
   if (!(admin || (!id && bp))) return camVao();
+  if (xem) return kkLichSu({ kk: 'cd_kk', lines: 'cd_kk_lines', kkCols: KK_COLS, lineCols: LINE_COLS, locDong: bp ? ['bo_phan', bp] : undefined }, xem);
   let kk: CdKk | null;
   if (id) {
     const { data, error } = await supabaseAdmin.from('cd_kk').select(KK_COLS).eq('id', id).maybeSingle();

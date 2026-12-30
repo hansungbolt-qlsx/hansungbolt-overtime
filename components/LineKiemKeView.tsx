@@ -4,6 +4,7 @@
 // Theo đúng nếp màn Kiểm kê HD, RL: mỗi bước 1 lớp phủ kín, lưu xong tự về danh sách, màn không nhảy; máy xanh = có, đỏ = không có, trắng = chưa kiểm.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import KkLichSu from './KkLichSu';
 import { OSo } from './StChung';
 import { choRoiSorting, datDangNhapDo, kiemPhien } from '@/lib/dang-nhap-do';
 import { KHO, KHU, decodeLineDs, doiEa, khuCua, lechTl, timMa, type Khu, type Kho, type LineDs, type LineKk, type LineMa, type LineRow } from '@/lib/line-kk';
@@ -55,6 +56,7 @@ function MotKho({ kho }: { kho: Kho }) {
   const [kk, setKk] = useState<LineKk | null | undefined>(undefined);     // undefined = đang tải
   const [lines, setLines] = useState<LineRow[]>([]);
   const [ds, setDs] = useState<LineDs | null>(null);
+  const [dsCu, setDsCu] = useState<LineDs | null>(null);                  // tên mã để xem ver cũ khi không có ver nào mở
   const [khu, setKhu] = useState<Khu | null>(null);                     // null = màn chọn khu
   const [cho, setCho] = useState<string | null>(null);                    // null = đang ở danh sách; '' = khu không theo máy
   const [khong, setKhong] = useState<string[]>([]);                       // máy đã đánh dấu không có gì, nhớ trên điện thoại này
@@ -216,7 +218,7 @@ function MotKho({ kho }: { kho: Kho }) {
   }
 
   const moTa = (l: LineRow) => {
-    const m = ds?.tra.get(l.item_code);
+    const m = (ds ?? dsCu)?.tra.get(l.item_code);
     return [m && [m.ten, m.size].filter(Boolean).join(' '), !nvl && l.kg !== null && `${so(l.kg, 3)} Kg ÷ ${l.tl_1ea} g`, gio(l.created_at), l.vi_tri, l.note].filter(Boolean).join(' · ');
   };
   const het = (ma: string) => !((ds?.tra.get(ma)?.ton ?? 0) > 0);
@@ -246,6 +248,18 @@ function MotKho({ kho }: { kho: Kho }) {
     );
   }
 
+  async function taiTen() {
+    if (ds || dsCu) return;
+    try { const r = await fetch(`${API}/catalog?kho=${kho}`, { cache: 'no-store' }); if (r.ok) setDsCu(decodeLineDs(await r.json())); } catch { /* thiếu tên thì vẫn xem được mã và số */ }
+  }
+  const lichSu = (
+    <KkLichSu<LineKk, LineRow> api={`${API}?kho=${kho}`} vat={vat} tieuDe={`Kiểm kê Line ${KHO[kho].ten}`} tong={tong} gui={(v) => ({ at: v.sent_at, by: v.sent_by_name })} khiMo={() => void taiTen()}
+      nhom={(d) => khuCua(kho).map((k) => {
+        const co = d.filter((l) => l.khu === k).sort((a, b) => (a.may ?? '').localeCompare(b.may ?? '') || a.created_at.localeCompare(b.created_at));
+        return { ten: KHU[k].ten, tong: tong(co), dong: co.map((l) => ({ id: l.id, ten: `${l.may ? `${l.may} · ` : ''}${l.item_code}`, luong: hien(luong(l)), phu: [moTa(l), l.created_by_name].filter(Boolean).join(' · ') })) };
+      })} />
+  );
+
   if (kk === undefined) return <p className="text-sm text-brand-navy-soft text-center py-6">Đang tải…</p>;
   if (!kk) {
     return (
@@ -254,6 +268,7 @@ function MotKho({ kho }: { kho: Kho }) {
         <p className="text-sm text-brand-navy-soft">App chính mở ver kiểm kê Line thì ở đây mới nhập được.</p>
         {err && <div className="text-sm text-red-600">{err}</div>}
         <button type="button" onClick={() => { setErr(''); void load(); }} className="px-5 py-2.5 rounded-xl border border-brand-teal text-brand-teal font-semibold">Tải lại</button>
+        {lichSu}
       </div>
     );
   }
@@ -373,6 +388,7 @@ function MotKho({ kho }: { kho: Kho }) {
         <div className="flex items-center justify-between gap-2 pt-1"><div className="text-base font-bold text-brand-navy">Danh sách đã nhập</div><button type="button" disabled={busy} onClick={() => { setErr(''); void load(); }} className={nutLui}>Tải lại</button></div>
         {khuCua(kho).map(bang)}
       </>}
+      {lichSu}
     </div>
   );
 }

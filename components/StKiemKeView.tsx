@@ -4,6 +4,7 @@
 // Version do app chính mở / chốt; ở đây chỉ quét. Mỗi LOT chỉ nhận 1 lần quét; LOT nằm ở 2 thùng → sửa dòng đã quét thành tổng kg (anh Hữu 28/12/2026).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import BarcodeScanButton from './BarcodeScanButton';
+import KkLichSu from './KkLichSu';
 import { OSo } from './StChung';
 import { normalizeLot } from '@/lib/co-day';
 import { datDangNhapDo, kiemPhien } from '@/lib/dang-nhap-do';
@@ -13,6 +14,8 @@ type Nhap = { editId: string | null; lotText: string; matTem: boolean; item: str
 /** uid = khoá của thùng đang nhập: mạng yếu bấm Lưu lại vẫn chỉ 1 dòng. */
 const trong = (): Nhap => ({ editId: null, lotText: '', matTem: false, item: '', kg: '', note: '', uid: crypto.randomUUID() });
 const kgHien = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 });
+const gio = (s: string) => new Date(s).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
+const tongKg = (d: StLine[]) => `${kgHien(d.reduce((s, l) => s + l.kg, 0))} Kg`;
 const so = (s: string) => Number(s.trim().replace(',', '.'));
 
 const BEN = { st: { ten: 'Sorting', api: '/api/st-kk' }, pk: { ten: 'Packing', api: '/api/pk-kk' }, co: { ten: 'Coating', api: '/api/co-kk' } } as const;
@@ -140,6 +143,12 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
   const inp = 'w-full h-12 px-3 border border-gray-300 rounded-md text-base text-brand-navy bg-white focus:outline-none focus:ring-2 focus:ring-brand-teal';
   const the = 'bg-white rounded-xl shadow-sm border border-brand-surface-alt';
 
+  const lichSu = (
+    <KkLichSu<StKk, StLine> api={api} vat="thùng" tieuDe={`Kiểm kê hàng chờ ${ten}`} tong={tongKg} gui={(v) => ({ at: v.sent_at, by: v.sent_by_name })}
+      nhom={(d) => [{ ten: 'Đã quét', tong: tongKg(d), dong: d.map((l) => ({ id: l.id, ten: `${lotHien(l.lot_no)}${l.thung > 1 ? ` · thùng ${l.thung}` : ''}`, luong: `${kgHien(l.kg)} Kg`,
+        phu: [l.item_code, gio(l.created_at), l.created_by_name, l.khu_vuc, l.note].filter(Boolean).join(' · ') })) }]} />
+  );
+
   if (kk === undefined) return <p className="text-sm text-brand-navy-soft text-center py-6">Đang tải…</p>;
   if (!kk) {
     return (
@@ -149,6 +158,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
         {err && <div className="text-sm text-red-600">{err}</div>}
         {msg && <div className="text-sm text-emerald-700">{msg}</div>}
         <button type="button" onClick={() => { setErr(''); void load(); }} className="px-5 py-2.5 rounded-xl border border-brand-teal text-brand-teal font-semibold">Tải lại</button>
+        {lichSu}
       </div>
     );
   }
@@ -281,6 +291,7 @@ export default function StKiemKeView({ ben = 'st', guiDuoc = true }: { ben?: key
           </div>
         )}
       </div>
+      {lichSu}
     </div>
   );
 }

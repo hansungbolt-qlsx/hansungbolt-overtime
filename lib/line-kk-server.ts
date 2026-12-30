@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
+import { kkLichSu } from '@/lib/kk-lich-su-server';
 import { ST_KK_BUCKET } from '@/lib/st-kk';
 import { canKiemKeLine, cleanLine, laKho, type Kho, type LineIn, type LineKk } from '@/lib/line-kk';
 
@@ -37,12 +38,13 @@ async function moDeSua(kkId: number): Promise<{ kho?: Kho; error?: string }> {
   return data?.length ? { kho: data[0].kho as Kho } : { error: DA_DONG };
 }
 
-// GET ?kho=nvl|aux — điện thoại: ver đang mở của kho + mọi dòng · GET ?id=N — app chính (admin): ver N + mọi dòng
+// GET ?kho=nvl|aux — điện thoại: ver đang mở của kho + mọi dòng · GET ?id=N — app chính (admin): ver N + mọi dòng · GET ?kho=…&xem=ds|N — xem lại ver đã đóng (kk-lich-su-server)
 export async function lineGet(req: Request) {
   const session = await getSession();
   const q = new URL(req.url).searchParams;
-  const id = Number(q.get('id')) || 0, kho = q.get('kho');
+  const id = Number(q.get('id')) || 0, kho = q.get('kho'), xem = q.get('xem');
   if (id ? session?.role !== 'admin' : !canKiemKeLine(session)) return camVao();
+  if (xem) return laKho(kho) ? kkLichSu({ kk: 'line_kk', lines: 'line_kk_lines', kkCols: KK_COLS, lineCols: LINE_COLS, loc: ['kho', kho] }, xem) : loi('Thiếu kho', 400);
   let kk: LineKk | null;
   if (id) {
     const { data, error } = await supabaseAdmin.from('line_kk').select(KK_COLS).eq('id', id).maybeSingle();

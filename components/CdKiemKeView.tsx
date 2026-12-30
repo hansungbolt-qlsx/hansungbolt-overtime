@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import BarcodeScanButton from './BarcodeScanButton';
+import KkLichSu from './KkLichSu';
 import { OSo } from './StChung';
 import { datDangNhapDo, kiemPhien } from '@/lib/dang-nhap-do';
 import { KG_HOI_LAI, KHU, KHU_FORM, chiThiHien, decodeCdDs, docChiThi, khuCua, type BoPhan, type CdDs, type CdKk, type CdLine, type Khu } from '@/lib/cd-kk';
@@ -218,6 +219,16 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
     );
   }
 
+  const lichSu = (
+    <KkLichSu<CdKk, CdLine> api={API} vat="thùng" tieuDe={`Kiểm kê ${boPhan}`} tong={(d) => `${kgHien(tongKg(d))} Kg`}
+      gui={(v) => (boPhan === 'HD' ? { at: v.gui_hd_at, by: v.gui_hd_by } : { at: v.gui_rl_at, by: v.gui_rl_by })}
+      nhom={(d) => khuCua(boPhan).map((k) => {
+        const co = d.filter((l) => l.khu === k).sort((a, b) => (a.may ?? '~').localeCompare(b.may ?? '~') || a.created_at.localeCompare(b.created_at));
+        return { ten: KHU[k].ten, tong: `${kgHien(tongKg(co))} Kg`, dong: co.map((l) => ({ id: l.id, ten: `${l.may ?? 'Ngoài máy'} · ${l.item_code}`, luong: `${kgHien(l.kg)} Kg`,
+          phu: [`Chỉ thị ${chiThiHien(l.saeji)}`, gio(l.created_at), l.created_by_name, l.vi_tri, l.note].filter(Boolean).join(' · ') })) };
+      })} />
+  );
+
   if (kk === undefined) return <p className="text-sm text-brand-navy-soft text-center py-6">Đang tải…</p>;
   if (!kk) {
     return (
@@ -226,6 +237,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
         <p className="text-sm text-brand-navy-soft">App chính mở version kiểm kê thì ở đây mới quét được.</p>
         {err && <div className="text-sm text-red-600">{err}</div>}
         <button type="button" onClick={() => { setErr(''); void load(); }} className="px-5 py-2.5 rounded-xl border border-brand-teal text-brand-teal font-semibold">Tải lại</button>
+        {lichSu}
       </div>
     );
   }
@@ -352,6 +364,7 @@ export default function CdKiemKeView({ boPhan }: { boPhan: BoPhan }) {
         <div className="flex items-center justify-between gap-2 pt-1"><div className="text-base font-bold text-brand-navy">Danh sách đã quét</div><button type="button" disabled={busy} onClick={() => { setErr(''); void load(); }} className={nutLui}>Tải lại</button></div>
         {khuCua(boPhan).map(bang)}
       </>}
+      {lichSu}
     </div>
   );
 }

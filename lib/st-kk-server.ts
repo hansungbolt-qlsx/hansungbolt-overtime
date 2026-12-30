@@ -3,6 +3,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getSession } from '@/lib/auth-server';
+import { kkLichSu } from '@/lib/kk-lich-su-server';
 import { ST_KK_BUCKET, canKiemKeCo, canKiemKeSt, cleanStLine, type StKk, type StLineIn } from '@/lib/st-kk';
 
 /** vao = ai được quét. Bấm Gửi: người được quét mà là tổ trưởng. */
@@ -45,11 +46,14 @@ async function moDeSua(b: BoKk, kkId: number): Promise<string | null> {
 
 // GET            — điện thoại: version đang mở + các dòng đã quét
 // GET ?id=N      — app chính (admin): version N + các dòng
+// GET ?xem=ds|N  — xem lại version đã đóng (kk-lich-su-server)
 export async function kkGet(b: BoKk, req: Request) {
   const session = await getSession();
-  const id = Number(new URL(req.url).searchParams.get('id')) || 0;
+  const q = new URL(req.url).searchParams;
+  const id = Number(q.get('id')) || 0, xem = q.get('xem');
   const admin = session?.role === 'admin';
   if (!(admin || (!id && b.vao(session)))) return camVao();
+  if (xem) return kkLichSu({ kk: b.kk, lines: b.lines, kkCols: KK_COLS, lineCols: LINE_COLS }, xem);
   let kk;
   if (id) {
     const { data, error } = await supabaseAdmin.from(b.kk).select(KK_COLS).eq('id', id).maybeSingle();
